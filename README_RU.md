@@ -1,0 +1,11 @@
+# 🇺🇦 Ukraine Status Panel Hub
+
+[English](README.md) · [Українська](README_UA.md)
+
+Опциональный локальный сервер для Ukraine Status Panel. Не требуется для автономной работы панелей.
+
+**Статус:** планирование, готового сервера пока нет.
+
+Запланированы управление устройствами, кеширование данных, погода, графики отключений, валюты, MQTT, Home Assistant, AIDA64, мониторинг энергии и проверенные OTA-обновления. Целевые платформы: Debian 13, Docker, Proxmox LXC/VM. Локальная телеметрия по умолчанию, аутентификация устройств и сохранение автономных функций.
+
+[Дорожная карта](ROADMAP.md) · [Исходный RFC](https://github.com/iSentinel/ukraine-status-panel-mini/issues/502) · [USP Mini](https://github.com/iSentinel/ukraine-status-panel-mini)
