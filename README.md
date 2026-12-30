@@ -1,0 +1,53 @@
+<h1 align="center">🇺🇦 Ukraine Status Panel Hub</h1>
+<p align="center"><strong>Optional self-hosted companion server for Ukraine Status Panel.</strong></p>
+<p align="center">LAN data offload · Fleet management · Smart home · Energy monitoring · OTA</p>
+<p align="center"><img src="https://img.shields.io/badge/Status-Planning-orange?style=for-the-badge" alt="Planning"> <img src="https://img.shields.io/badge/Go-Planned-00ADD8?style=for-the-badge&logo=go" alt="Go planned"> <img src="https://img.shields.io/badge/Docker-Planned-2496ED?style=for-the-badge&logo=docker" alt="Docker planned"></p>
+
+[English](#overview) · [Українська](README_UA.md) · [Русский](README_RU.md)
+
+## Overview
+
+USP Hub is designed to offload resource-intensive network requests, parsing, caching and aggregation from embedded panels to a local server. It is optional: existing standalone firmware functionality must remain available without the Hub.
+
+**Status:** design and planning. No installable server or validated firmware integration is available yet.
+
+## Planned features
+
+| Area | Scope |
+|---|---|
+| Fleet | Discovery, authenticated pairing, inventory, groups, profiles and diagnostics |
+| Data | Weather, outages, currencies, crypto, sports, calendars and RSS |
+| Smart home | MQTT, Home Assistant, Zigbee2MQTT, ESPHome and Shelly |
+| Energy | UPS Manager, NUT, SNMP and validated read-only inverter adapters |
+| Widgets | Typed sensor registry, AIDA64 and bounded declarative widgets |
+| OTA | Verified artifacts, exact board compatibility, opt-in canaries and health checks |
+| Web UI | Responsive light/dark interface in English, Ukrainian and Russian |
+
+## Target deployment
+
+Debian 13 OCI images for amd64 and arm64, native unprivileged Proxmox LXC/VM, and optional router and RPM profiles subject to validation. Proposed stack: Go, embedded web assets, SQLite WAL and Mosquitto or an existing MQTT broker.
+
+## Compatibility and safety
+
+- Initial integration targets USP Mini ESP8266 and ESP32 variants; actual support requires testing.
+- Preserve standalone alerts, local fallback, recovery and direct OTA.
+- Local-only telemetry by default; authenticated pairing and per-device access controls.
+- No automatic firmware variant changes or unattended updates without validated safeguards.
+- Panels are supplementary reminders, not official warning systems.
+
+## Development
+
+- [Roadmap](ROADMAP.md)
+- [Original architecture RFC](https://github.com/iSentinel/ukraine-status-panel-mini/issues/502)
+- [Issues](https://github.com/iSentinel/ukraine-status-panel-hub/issues)
+- [Pull requests](https://github.com/iSentinel/ukraine-status-panel-hub/pulls)
+
+## Related projects
+
+- [Ukraine Status Panel Mini](https://github.com/iSentinel/ukraine-status-panel-mini)
+- [Ukraine Status Panel](https://github.com/iSentinel/ukraine-status-panel)
+- [UPS Manager](https://github.com/iSentinel/powerwatch-telegram)
+
+Server-side development takes place here; firmware-side changes remain in the respective panel repositories.
+
+License: not yet selected.
