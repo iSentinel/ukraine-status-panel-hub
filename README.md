@@ -1,7 +1,7 @@
 <h1 align="center">🇺🇦 Ukraine Status Panel Hub</h1>
 <p align="center"><strong>Optional self-hosted companion server for Ukraine Status Panel.</strong></p>
 <p align="center">LAN data offload · Fleet management · Smart home · Energy monitoring · OTA</p>
-<p align="center"><img src="https://img.shields.io/badge/Status-Planning-orange?style=for-the-badge" alt="Planning"> <img src="https://img.shields.io/badge/Go-Planned-00ADD8?style=for-the-badge&logo=go" alt="Go planned"> <img src="https://img.shields.io/badge/Docker-Planned-2496ED?style=for-the-badge&logo=docker" alt="Docker planned"></p>
+<p align="center"><img src="https://img.shields.io/badge/Status-In_development-orange?style=for-the-badge" alt="In development"> <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=for-the-badge&logo=go" alt="Go 1.26 or newer"> <img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker" alt="Docker Compose"></p>
 
 [English](#overview) · [Українська](README_UA.md) · [Русский](README_RU.md)
 
@@ -9,7 +9,7 @@
 
 USP Hub is designed to offload resource-intensive network requests, parsing, caching and aggregation from embedded panels to a local server. It is optional: existing standalone firmware functionality must remain available without the Hub.
 
-**Status:** design and planning. No installable server or validated firmware integration is available yet.
+**Status:** first version in development: one page with the state of all panels (online, version, memory, Wi-Fi, restarts). It needs no change of the firmware. No release yet, it is built from this repository: [installation](docs/INSTALL_EN.md).
 
 ## Planned features
 
@@ -38,6 +38,7 @@ Debian 13 OCI images for amd64 and arm64, native unprivileged Proxmox LXC/VM, an
 ## Development
 
 - [Roadmap](ROADMAP.md)
+- Checks: `go test ./...` and `node tests/page.cjs` (needs Playwright)
 - [Original architecture RFC](https://github.com/iSentinel/ukraine-status-panel-mini/issues/502)
 - [Issues](https://github.com/iSentinel/ukraine-status-panel-hub/issues)
 - [Pull requests](https://github.com/iSentinel/ukraine-status-panel-hub/pulls)

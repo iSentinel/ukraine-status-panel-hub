@@ -1,0 +1,103 @@
+// Checks the page of the Hub in a real browser with made-up panels.
+// Run: node tests/page.cjs   (needs Playwright with Chromium)
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const STATIC = path.join(__dirname, '../internal/web/static');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const EVIL = '<img src=x onerror="window.hacked=1">';
+
+const status = {
+  variant: 'esp8266', version: '0.6.2', build: '1a2b3c4d5e6f7a8b', hostname: 'usp', uptime: 273900,
+  miniRestart: 'crash', miniAlert: 'active', miniUpdate: '0.7.0', miniUpdateError: '', rssi: -85,
+  heap: 31000, lowHeap: 6584, miniFails: { fuel: 4 }, miniPauses: { fuel: 60 },
+};
+const old = { ...status, miniAlert: 'unknown', miniUpdate: null, rssi: null, heap: null, lowHeap: null, miniFails: null, miniPauses: null };
+const now = '2026-12-31T12:00:00Z';
+const reply = {
+  version: 'test', now,
+  panels: [
+    { name: 'Kitchen', host: '192.168.1.50', state: 'online', reason: '', seen: now, status },
+    { name: EVIL, host: '192.168.1.51', state: 'offline', reason: 'login', seen: now, status: old },
+    { name: 'New', host: '192.168.1.52', state: 'waiting', reason: '', seen: null, status: null },
+    { name: 'Missed', host: '192.168.1.53', state: 'online', reason: 'no-answer', seen: now, status: old },
+  ],
+  events: [
+    { time: now, panel: 'Kitchen', kind: 'restart', detail: 'crash' },
+    { time: now, panel: EVIL, kind: 'offline', detail: 'login' },
+  ],
+};
+
+/** All keys of an object with the keys inside its objects. */
+const keys = (object, before = '') => Object.entries(object).flatMap(([key, value]) =>
+  (typeof value === 'object' ? keys(value, `${before}${key}.`) : `${before}${key}`)).sort();
+
+/** Every language must have the same texts. */
+function checkTexts() {
+  const source = fs.readFileSync(path.join(STATIC, 'texts.js'), 'utf8');
+  const texts = new Function(`${source}; return TEXTS;`)();
+  for (const language of Object.keys(texts)) assert.deepEqual(keys(texts[language]), keys(texts.en), language);
+}
+
+/** Answers the requests of the page from the files and the reply above. */
+function serve(route, hub) {
+  const name = new URL(route.request().url()).pathname;
+  if (name === '/api/panels') return hub.alive ? route.fulfill({ json: reply }) : route.abort();
+  const file = path.join(STATIC, name === '/' ? 'index.html' : name);
+  return route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(file)] });
+}
+
+/** The cards and events in English. */
+async function checkEnglish(page) {
+  await page.selectOption('#language', 'en');
+  const cards = await page.locator('.card').allInnerTexts();
+  assert.equal(cards.length, 4);
+  for (const text of ['Online', 'ALERT', '0.7.0', '3 d 4 h', 'program error', '-85 dBm', '30.3 KB', 'fuel prices: 4', 'fuel prices: 60 min']) {
+    assert.ok(cards[0].includes(text), `no "${text}" in: ${cards[0]}`);
+  }
+  assert.ok(cards[1].includes('No answer') && cards[1].includes('password') && cards[1].includes('not known'));
+  assert.ok(!/undefined|null|NaN/.test(cards.join()), cards.join());
+  assert.ok(cards[2].includes('First request'));
+  assert.ok(cards[3].includes('Missed the last request') && !cards[3].includes('ALERT'));
+  assert.equal(await page.innerText('#summary'), '2 of 4 online');
+  assert.ok((await page.locator('#events li').first().innerText()).includes('stopped answering'), 'the newest event is first');
+}
+
+/** The chosen language stays, a silent Hub is shown, a phone has no sideways scroll. */
+async function checkRest(page, hub) {
+  await page.selectOption('#language', 'ru');
+  await page.reload();
+  await page.waitForSelector('.card');
+  assert.equal(await page.innerText('#summary'), 'На связи 2 из 4');
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll');
+  assert.equal(await page.evaluate(() => window.hacked), undefined, 'a panel name ran as code');
+  hub.alive = false;
+  await page.clock.runFor(11000);
+  await page.locator('#problem').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('.card').count(), 4, 'the last values stay');
+}
+
+async function main() {
+  checkTexts();
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const hub = { alive: true };
+    page.on('pageerror', (error) => { throw error; });
+    await page.clock.install();
+    await page.route('**/*', (route) => serve(route, hub));
+    await page.goto('http://hub.local/');
+    await page.waitForSelector('.card');
+    await checkEnglish(page);
+    await checkRest(page, hub);
+  } finally {
+    await browser.close();
+  }
+  console.log('The page: all checks passed');
+}
+
+main().catch((error) => { console.error(error); process.exit(1); });

@@ -1,0 +1,7 @@
+# The list of your own panels: home addresses stay out of the project.
+/panels.json
+# Compiled server.
+/usp-hub
+/dist/
+# Passwords for compose.yaml.
+/.env

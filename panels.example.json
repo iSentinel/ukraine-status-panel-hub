@@ -1,0 +1,6 @@
+{
+  "panels": [
+    {"name": "Kitchen", "host": "192.168.1.50"},
+    {"name": "Office", "host": "192.168.1.51"}
+  ]
+}
