@@ -78,7 +78,7 @@ func parse(raw []byte) ([]Panel, error) {
 
 // checkAll checks the panels one by one and fills in the usual login name.
 func checkAll(panels []Panel) error {
-	names := map[string]bool{}
+	names, hosts := map[string]bool{}, map[string]bool{}
 	for i := range panels {
 		panel := &panels[i]
 		if panel.User == "" {
@@ -92,8 +92,25 @@ func checkAll(panels []Panel) error {
 			return fmt.Errorf("two panels have the name %q", panel.Name)
 		}
 		names[key] = true
+		// The same panel twice would get two requests at a time.
+		host := sameHost(panel.Host)
+		if hosts[host] {
+			return fmt.Errorf("two panels have the address %q", panel.Host)
+		}
+		hosts[host] = true
 	}
 	return nil
+}
+
+// sameHost writes an address in one way: small letters, no dot at the end and
+// no port when it is the usual 80.
+func sameHost(host string) string {
+	name, port, _ := strings.Cut(strings.ToLower(host), ":")
+	name = strings.TrimSuffix(name, ".")
+	if number, _ := strconv.Atoi(port); number != 0 && number != 80 {
+		return fmt.Sprintf("%s:%d", name, number)
+	}
+	return name
 }
 
 // check looks at the values of one panel.

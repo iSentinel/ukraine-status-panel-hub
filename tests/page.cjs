@@ -45,7 +45,7 @@ function checkTexts() {
 /** Answers the requests of the page from the files and the reply above. */
 function serve(route, hub) {
   const name = new URL(route.request().url()).pathname;
-  if (name === '/api/panels') return hub.alive ? route.fulfill({ json: reply }) : route.abort();
+  if (name === '/api/panels') return hub.alive ? route.fulfill({ json: { ...reply, panels: hub.panels } }) : route.abort();
   const file = path.join(STATIC, name === '/' ? 'index.html' : name);
   return route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(file)] });
 }
@@ -66,8 +66,8 @@ async function checkEnglish(page) {
   assert.ok((await page.locator('#events li').first().innerText()).includes('stopped answering'), 'the newest event is first');
 }
 
-/** The chosen language stays, a silent Hub is shown, a phone has no sideways scroll. */
-async function checkRest(page, hub) {
+/** The chosen language stays, a phone has no sideways scroll, names never run as code. */
+async function checkRest(page) {
   await page.selectOption('#language', 'ru');
   await page.reload();
   await page.waitForSelector('.card');
@@ -75,10 +75,33 @@ async function checkRest(page, hub) {
   await page.setViewportSize({ width: 320, height: 700 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll');
   assert.equal(await page.evaluate(() => window.hacked), undefined, 'a panel name ran as code');
+}
+
+/** A silent Hub: no old "no alert" or "online" may look like the state of now. */
+async function checkLostHub(page, hub) {
+  await page.selectOption('#language', 'en');
+  hub.panels[0].status.miniAlert = 'clear';
+  await page.clock.runFor(11000);
+  const first = page.locator('.card').first();
+  await first.locator('dd.good', { hasText: 'no' }).waitFor();
   hub.alive = false;
   await page.clock.runFor(11000);
   await page.locator('#problem').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('.card').count(), 4, 'the last values stay');
+  for (const [language, unknown] of [['en', 'not known'], ['ru', 'неизвестно'], ['uk', 'невідомо']]) {
+    await page.selectOption('#language', language);
+    assert.equal(await page.innerText('#summary'), '');
+    assert.equal(await page.locator('.card .good, .card .state.bad').count(), 0, `${language}: an old state looks new`);
+    assert.equal(await page.locator('.card.old').count(), 4);
+    assert.equal(await first.locator('.state').innerText(), unknown);
+    assert.equal(await first.locator('dd').nth(1).innerText(), unknown, 'the alert, after the time of the last answer');
+    assert.ok((await first.innerText()).includes('0.6.2'), 'the other values stay');
+  }
+  hub.alive = true;
+  await page.clock.runFor(11000);
+  await page.locator('#problem').waitFor({ state: 'hidden' });
+  assert.equal(await page.innerText('#summary'), "На зв'язку 2 з 4");
+  assert.equal(await first.locator('dd').first().innerText(), 'немає');
+  assert.equal(await first.getAttribute('class'), 'card');
 }
 
 async function main() {
@@ -86,14 +109,15 @@ async function main() {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    const hub = { alive: true };
+    const hub = { alive: true, panels: reply.panels };
     page.on('pageerror', (error) => { throw error; });
     await page.clock.install();
     await page.route('**/*', (route) => serve(route, hub));
     await page.goto('http://hub.local/');
     await page.waitForSelector('.card');
     await checkEnglish(page);
-    await checkRest(page, hub);
+    await checkRest(page);
+    await checkLostHub(page, hub);
   } finally {
     await browser.close();
   }

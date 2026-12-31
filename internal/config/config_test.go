@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +40,26 @@ func TestWrongFiles(t *testing.T) {
 	} {
 		if _, err := parse([]byte(text)); err == nil {
 			t.Errorf("%s: the file was taken", name)
+		}
+	}
+}
+
+func TestSameAddressTwice(t *testing.T) {
+	const list = `{"panels":[{"name":"a","host":"%s"},{"name":"b","host":"%s"}]}`
+	for _, test := range []struct {
+		first, second string
+		allowed       bool
+	}{
+		{"192.168.1.5", "192.168.1.5", false},
+		{"192.168.1.5", "192.168.1.5:80", false},
+		{"usp.local", "USP.Local.", false},
+		{"usp.local:8080", "usp.local:08080", false},
+		{"192.168.1.5", "192.168.1.5:8080", true},
+		{"192.168.1.5", "192.168.1.6", true},
+	} {
+		_, err := parse(fmt.Appendf(nil, list, test.first, test.second))
+		if (err == nil) != test.allowed {
+			t.Errorf("%s and %s: %v", test.first, test.second, err)
 		}
 	}
 }

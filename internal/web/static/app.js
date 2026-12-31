@@ -8,6 +8,7 @@ const WEAK_SIGNAL = -80; // dBm, the same limit as on the panel's own screen
 const LANGUAGE_KEY = 'usp-hub-language';
 
 let data = null; // the last good answer of the Hub
+let lost = false; // the Hub did not answer the last request
 let texts = TEXTS.uk;
 
 const byId = (id) => document.getElementById(id);
@@ -75,6 +76,11 @@ function rows(status) {
   ].filter(Boolean);
 }
 
+/** A panel as it is shown while the Hub is silent: nothing is known about now. */
+function withoutHub(panel) {
+  return { ...panel, state: 'unknown', status: panel.status && { ...panel.status, miniAlert: 'unknown' } };
+}
+
 /** The word for the state of a panel and its colour. */
 function stateOf(panel) {
   if (panel.state === 'online' && panel.reason) return [texts.missed, 'warn'];
@@ -83,7 +89,8 @@ function stateOf(panel) {
 
 /** The card of one panel. */
 function card(panel) {
-  const made = element('article', panel.reason ? 'card old' : 'card');
+  const isOld = lost || panel.reason;
+  const made = element('article', isOld ? 'card old' : 'card');
   const top = element('div', 'top');
   const [state, look] = stateOf(panel);
   top.append(element('h3', '', panel.name), element('span', `state ${look}`, state));
@@ -96,7 +103,7 @@ function card(panel) {
   made.append(top, address);
   if (panel.reason) made.append(element('p', look, texts[panel.reason]));
   const list = element('dl');
-  if (panel.reason && panel.seen) list.append(element('dt', '', texts.seen), element('dd', '', moment(panel.seen)));
+  if (isOld && panel.seen) list.append(element('dt', '', texts.seen), element('dd', '', moment(panel.seen)));
   for (const [name, value, colour] of panel.status ? rows(panel.status) : []) {
     list.append(element('dt', '', name), element('dd', colour, value));
   }
@@ -124,10 +131,12 @@ function eventLine(event) {
 function draw() {
   for (const place of document.querySelectorAll('[data-text]')) place.textContent = texts[place.dataset.text];
   byId('problem').textContent = texts.lost;
+  byId('problem').hidden = !lost;
   if (!data) return;
-  const online = data.panels.filter((panel) => panel.state === 'online').length;
-  byId('summary').textContent = texts.summary(online, data.panels.length);
-  byId('panels').replaceChildren(...data.panels.map(card));
+  const panels = lost ? data.panels.map(withoutHub) : data.panels;
+  const online = panels.filter((panel) => panel.state === 'online').length;
+  byId('summary').textContent = lost ? '' : texts.summary(online, panels.length);
+  byId('panels').replaceChildren(...panels.map(card));
   const lines = data.events.toReversed().map(eventLine);
   byId('events').replaceChildren(...(lines.length ? lines : [element('li', '', texts.noEvents)]));
   byId('version').textContent = `USP Hub ${data.version}`;
@@ -139,12 +148,12 @@ async function refresh() {
     const reply = await fetch('api/panels', { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
     data = await reply.json();
-    byId('problem').hidden = true;
-    draw();
+    lost = false;
   } catch (error) {
     console.warn('The Hub was not read:', error);
-    byId('problem').hidden = false;
+    lost = true;
   }
+  draw();
   setTimeout(refresh, REFRESH_MS);
 }
 
