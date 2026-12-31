@@ -7,8 +7,8 @@ its sources once a minute, and when a panel has several, it shows them in
 turn, a new one every minute.
 
 The panel needs its "Home server" screen: on its page, Screens, Screen
-rotation, Home server. The Hub changes no settings, so it cannot switch the
-screen on itself.
+rotation, Home server. The Hub does not switch this screen on
+itself.
 
 ## What to write into panels.json
 

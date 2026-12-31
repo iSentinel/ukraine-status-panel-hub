@@ -113,6 +113,9 @@ func TestCalendars(t *testing.T) {
 		"no panel":      `"calendars":{"a":{}}`,
 		"unknown panel": `"calendars":{"a":{"panels":["b"]}}`,
 		"long reminder": `"calendars":{"a":{"panels":["a"],"remind":10081}}`,
+		"group alone":   `"groups":[{"main":"a","others":[]}]`,
+		"group, no one": `"groups":[{"main":"a","others":["b"]}]`,
+		"panel twice":   `"groups":[{"main":"a","others":["a"]}]`,
 		"link inside":   `"calendars":{"a":{"panels":["a"],"link":"https://b"}}`,
 	} {
 		if _, err := parse(fmt.Appendf(nil, file, text)); err == nil {
@@ -134,5 +137,20 @@ func TestLoad(t *testing.T) {
 	}
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "larger") {
 		t.Errorf("a file that is too large: %v", err)
+	}
+}
+
+func TestGroups(t *testing.T) {
+	const panels = `{"panels":[{"name":"a","host":"x"},{"name":"b","host":"y"},{"name":"c","host":"z"}]`
+	alone, err := parse([]byte(panels + "}"))
+	if err != nil || len(alone.Groups) != 0 {
+		t.Errorf("without groups every panel works on its own: %+v, %v", alone.Groups, err)
+	}
+	read, err := parse([]byte(panels + `,"groups":[{"main":"a","others":["b","c"]}]}`))
+	if err != nil || len(read.Groups) != 1 || read.Groups[0].Screens {
+		t.Errorf("wrong groups: %+v, %v", read.Groups, err)
+	}
+	if _, err = parse([]byte(panels + `,"groups":[{"main":"a","others":["b"]},{"main":"c","others":["b"]}]}`)); err == nil {
+		t.Error("a panel cannot follow two others")
 	}
 }

@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -16,6 +17,9 @@ const (
 	notWritten = "not-written"  // the Hub could not save the copy
 	hasSecret  = "has-secret"   // the panel sent a password or a key
 )
+
+// errSave marks a failure of the Hub and not of the panel.
+var errSave = errors.New("the copy was not saved")
 
 // Copies saves the settings of the panels. copies.Store is the real one.
 type Copies interface {
@@ -42,31 +46,42 @@ func (c *Copied) isDue(now time.Time) bool {
 
 // copySettings saves the settings of a panel that has just answered, once a
 // day. The answer takes some memory of the panel, so during an alert, or
-// while its state is not known, the copy waits. It is a step of the loop, see
-// show.
-func (f *Fleet) copySettings(ctx context.Context, index int, alert string) {
+// while its state is not known, the copy waits.
+func (f *Fleet) copySettings(ctx context.Context, index int) {
 	target, now := f.panels[index], time.Now()
+	_, isCalm := f.calm(index)
 	f.mu.RLock()
 	last := f.entries[index].Copied
 	f.mu.RUnlock()
-	if f.copies == nil || alert != "clear" || !last.isDue(now) {
+	if f.copies == nil || !isCalm || !last.isDue(now) {
 		return
 	}
 	next := &Copied{Time: now}
 	settings, err := f.client.Settings(ctx, target)
-	if err != nil {
-		next.Reason = reasonOf(err)
-	} else if err = f.copies.Save(target.Name, settings, now); errors.Is(err, copies.ErrNotSettings) {
-		next.Reason = reasonOf(panel.ErrBadAnswer)
-	} else if errors.Is(err, copies.ErrSecret) {
-		next.Reason = hasSecret
-	} else if err != nil {
-		next.Reason = notWritten
+	if err == nil {
+		if err = f.copies.Save(target.Name, settings, now); err != nil {
+			err = fmt.Errorf("%w: %w", errSave, err)
+		}
 	}
 	if err != nil {
+		next.Reason = settingsReason(err)
 		slog.Warn("the settings were not copied", "panel", target.Name, "error", err)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.entries[index].Copied = next
+}
+
+// settingsReason turns a failure with settings into a word for the page.
+func settingsReason(err error) string {
+	switch {
+	case errors.Is(err, copies.ErrNotSettings):
+		return reasonOf(panel.ErrBadAnswer)
+	case errors.Is(err, copies.ErrSecret):
+		return hasSecret
+	case errors.Is(err, errSave):
+		return notWritten
+	default:
+		return reasonOf(err)
+	}
 }

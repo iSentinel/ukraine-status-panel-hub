@@ -34,6 +34,20 @@ var districtKey = []string{"clock", "miniDistrict", "key"}
 // clean checks the settings that a panel sent and writes them anew. So the
 // file holds only what was checked, also when a field came twice.
 func clean(text []byte) ([]byte, error) {
+	settings, err := Check(text)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	err = encoder.Encode(settings)
+	return out.Bytes(), err
+}
+
+// Check reads the settings that a panel sent and makes sure that they are
+// whole and hold no secrets.
+func Check(text []byte) (map[string]any, error) {
 	settings, err := read(text)
 	if err != nil {
 		return nil, ErrNotSettings
@@ -48,11 +62,7 @@ func clean(text []byte) ([]byte, error) {
 	if path := findSecret(settings, nil); path != nil {
 		return nil, fmt.Errorf("%w: %q", ErrSecret, path)
 	}
-	var out bytes.Buffer
-	encoder := json.NewEncoder(&out)
-	encoder.SetEscapeHTML(false)
-	err = encoder.Encode(settings)
-	return out.Bytes(), err
+	return settings, nil
 }
 
 // read takes a text that holds one JSON object and nothing else.

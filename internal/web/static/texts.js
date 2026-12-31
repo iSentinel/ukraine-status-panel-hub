@@ -4,6 +4,10 @@
 'use strict';
 const TEXTS = {
   uk: {
+    together: 'Разом', isMain: 'головний кубик групи', asOn: (name) => `налаштування як у «${name}»`,
+    togetherReasons: { waiting: 'чекає на перше порівняння', 'has-secret': 'кубик надіслав пароль або ключ, порівняння зупинено' },
+    absentScreens: 'Інші екрани', turnOff: (screens) => `кубик не показує: ${screens}. Щоб екрани збігалися, вимкніть їх на головному кубику.`, refusedSettings: 'Не прийняв налаштувань',
+    screens: { time: 'годинник', weather: 'погода', weather2: 'друга погода', power: 'світло', voltage: 'напруга', currency: 'курси валют', crypto: 'криптовалюти', svitlobot: 'СвітлоБот', fuel: 'пальне', world: 'світовий час', sports: 'спорт', diag: 'діагностика', widgets: 'домашній сервер', map: 'карта тривог', aida64: 'комп’ютер', own1: 'свій екран 1', own2: 'свій екран 2' },
     copiesTab: 'Копії налаштувань',
     copiesNote: 'Хаб раз на добу перевіряє налаштування кубиків і зберігає їх, якщо щось змінилося. Щоб повернути налаштування, завантажте файл і виберіть його на сторінці кубика в «Резервна копія налаштувань». Паролів і ключів у файлі немає.',
     copiesLost: 'Хаб не віддав копії.', noCopies: 'Копій ще немає.', olderCopies: 'Старіші копії', lastCheck: 'Остання перевірка',
@@ -58,6 +62,10 @@ const TEXTS = {
     lost: 'Hub не відповідає. Дані на сторінці можуть бути застарілими.',
   },
   en: {
+    together: 'Works together', isMain: 'main panel of the group', asOn: (name) => `settings as on "${name}"`,
+    togetherReasons: { waiting: 'waiting for the first comparison', 'has-secret': 'the panel sent a password or a key, so nothing is compared' },
+    absentScreens: 'Other screens', turnOff: (screens) => `the panel does not show: ${screens}. Turn them off on the main panel to have the same screens everywhere.`, refusedSettings: 'Settings not taken',
+    screens: { time: 'clock', weather: 'weather', weather2: 'second weather', power: 'power', voltage: 'voltage', currency: 'currency', crypto: 'crypto', svitlobot: 'SvitloBot', fuel: 'fuel prices', world: 'world clocks', sports: 'sports', diag: 'diagnostics', widgets: 'home server', map: 'alert map', aida64: 'computer', own1: 'own screen 1', own2: 'own screen 2' },
     copiesTab: 'Settings copies',
     copiesNote: 'Once a day the Hub checks the settings of the panels and saves them when something has changed. To put them back, download a file and choose it on the page of the panel under "Settings backup". The file has no passwords and keys.',
     copiesLost: 'The Hub did not give the copies.', noCopies: 'No copies yet.', olderCopies: 'Older copies', lastCheck: 'Last check',
@@ -112,6 +120,10 @@ const TEXTS = {
     lost: 'The Hub does not answer. The page may show old data.',
   },
   ru: {
+    together: 'Вместе', isMain: 'главный кубик группы', asOn: (name) => `настройки как у «${name}»`,
+    togetherReasons: { waiting: 'ждёт первого сравнения', 'has-secret': 'кубик прислал пароль или ключ, сравнение остановлено' },
+    absentScreens: 'Другие экраны', turnOff: (screens) => `кубик не показывает: ${screens}. Чтобы экраны совпадали, выключите их на главном кубике.`, refusedSettings: 'Не принял настройки',
+    screens: { time: 'часы', weather: 'погода', weather2: 'вторая погода', power: 'свет', voltage: 'напряжение', currency: 'курсы валют', crypto: 'криптовалюты', svitlobot: 'СвитлоБот', fuel: 'топливо', world: 'мировое время', sports: 'спорт', diag: 'диагностика', widgets: 'домашний сервер', map: 'карта тревог', aida64: 'компьютер', own1: 'свой экран 1', own2: 'свой экран 2' },
     copiesTab: 'Копии настроек',
     copiesNote: 'Хаб раз в сутки проверяет настройки кубиков и сохраняет их, если что-то изменилось. Чтобы вернуть настройки, скачайте файл и выберите его на странице кубика в разделе «Резервная копия настроек». Паролей и ключей в файле нет.',
     copiesLost: 'Хаб не отдал копии.', noCopies: 'Копий пока нет.', olderCopies: 'Более старые копии', lastCheck: 'Последняя проверка',

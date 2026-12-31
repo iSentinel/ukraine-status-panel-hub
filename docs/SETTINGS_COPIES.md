@@ -30,7 +30,7 @@ wrong change, a factory reset or when a panel is replaced.
 2. On the page of the panel open **Settings backup**, choose the file and press
    **Import & reboot**.
 
-The Hub itself never writes settings to a panel.
+The Hub never puts a copy back by itself.
 
 **The file has no passwords and no keys:** the panel leaves them out. On the
 same panel the stored ones stay. After a factory reset or on another panel type

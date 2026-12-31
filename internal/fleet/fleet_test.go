@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -146,6 +147,10 @@ func (r *slowReader) SendEvents(_ context.Context, target config.Panel, list str
 	return r.busy
 }
 
+func (*slowReader) Change(context.Context, config.Panel, []byte) error { return nil }
+
+func (*slowReader) Turn(context.Context, config.Panel, string) error { return nil }
+
 func (*slowReader) Settings(context.Context, config.Panel) ([]byte, error) { return nil, nil }
 
 func (r *slowReader) Read(ctx context.Context, target config.Panel) (panel.Status, error) {
@@ -278,11 +283,14 @@ func TestEventsAreSentWhenNeeded(t *testing.T) {
 
 // noHistory counts what it would have to keep.
 type noHistory struct {
+	mu              sync.Mutex
 	polls, failures int
 	events, before  []Event
 }
 
 func (h *noHistory) Poll(_ string, status *panel.Status, _ time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.polls++
 	if status == nil {
 		h.failures++
