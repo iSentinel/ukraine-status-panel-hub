@@ -1,6 +1,8 @@
 # USP Hub — development roadmap
 
-Status: proposed; no implementation or acceptance gates completed.
+Status: the first version is in development; no acceptance gate is completed.
+
+Done so far, a part of HUB-01 and HUB-02: a read-only page with the state of all panels over their HTTP API, an image for Docker, a service for Debian 13 and CI. Without a database, pairing and MQTT, which the page does not need.
 
 Source: [RFC #502](https://github.com/iSentinel/ukraine-status-panel-mini/issues/502).
 

@@ -1,0 +1,203 @@
+// Package fleet keeps the last known state of every panel and a short list
+// of what happened to them. Everything is in memory: a restart of the Hub
+// starts with an empty list.
+package fleet
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
+)
+
+const (
+	// Interval is the time between two requests to one panel. A panel has
+	// little memory, and its alert checks must not wait for the Hub.
+	Interval = time.Minute
+	// missesToOffline is how many requests in a row must fail before a panel
+	// counts as not answering: one lost request is normal on Wi-Fi.
+	missesToOffline = 2
+	// maxEvents limits the list of events; the oldest ones are dropped.
+	maxEvents = 200
+	// restartSlack is how far the clock of a panel may be off, in seconds.
+	restartSlack = 60
+)
+
+// State says whether a panel can be read.
+type State string
+
+// The states of a panel.
+const (
+	Waiting State = "waiting" // not known yet
+	Online  State = "online"
+	Offline State = "offline" // does not answer, or its answer is of no use
+)
+
+// EventKind says what happened to a panel.
+type EventKind string
+
+// The events.
+const (
+	WentOffline EventKind = "offline"
+	CameBack    EventKind = "online"
+	Restarted   EventKind = "restart"  // Detail: the reason
+	NewFirmware EventKind = "firmware" // Detail: the new version
+)
+
+// Event is one line of the list "what happened".
+type Event struct {
+	Time   time.Time `json:"time"`
+	Panel  string    `json:"panel"`
+	Kind   EventKind `json:"kind"`
+	Detail string    `json:"detail"`
+}
+
+// Entry is what the Hub knows about one panel.
+type Entry struct {
+	Name   string        `json:"name"`
+	Host   string        `json:"host"`
+	State  State         `json:"state"`
+	Reason string        `json:"reason"` // why the last request failed, or ""
+	Seen   *time.Time    `json:"seen"`   // the last good answer, or nothing
+	Status *panel.Status `json:"status"` // from the last good answer, or nothing
+	misses int           // failed requests in a row
+}
+
+// Reader reads one panel. panel.Client is the real one.
+type Reader interface {
+	Read(ctx context.Context, target config.Panel) (panel.Status, error)
+}
+
+// Fleet is the list of panels with their states.
+type Fleet struct {
+	panels []config.Panel
+	reader Reader
+
+	mu      sync.RWMutex // guards the two lists below
+	entries []Entry
+	events  []Event // the oldest first
+}
+
+// New makes the list. Nothing is asked before Run.
+func New(panels []config.Panel, reader Reader) *Fleet {
+	fleet := &Fleet{panels: panels, reader: reader}
+	for _, target := range panels {
+		fleet.entries = append(fleet.entries,
+			Entry{Name: target.Name, Host: target.Host, State: Waiting})
+	}
+	return fleet
+}
+
+// Run asks every panel once per Interval until ctx ends. Each panel has its
+// own loop, so a panel that does not answer never delays the others.
+func (f *Fleet) Run(ctx context.Context) {
+	var loops sync.WaitGroup
+	for index := range f.panels {
+		loops.Go(func() { f.watch(ctx, index) })
+	}
+	loops.Wait()
+}
+
+// watch is the loop of one panel.
+func (f *Fleet) watch(ctx context.Context, index int) {
+	ticker := time.NewTicker(Interval)
+	defer ticker.Stop()
+	for {
+		status, err := f.reader.Read(ctx, f.panels[index])
+		if ctx.Err() != nil {
+			return // the Hub stops: this is not a failure of the panel
+		}
+		if err != nil {
+			f.failed(index, err, time.Now())
+		} else {
+			f.answered(index, status, time.Now())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// answered stores a good answer and notes what has changed since the last one.
+func (f *Fleet) answered(index int, status panel.Status, now time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	entry := &f.entries[index]
+	if entry.State == Offline {
+		f.note(now, entry.Name, CameBack, "")
+	}
+	if old := entry.Status; old != nil {
+		if hasRestarted(*old, status, now.Sub(*entry.Seen)) {
+			f.note(now, entry.Name, Restarted, status.Restart)
+		}
+		if old.Version != status.Version || old.Build != status.Build {
+			f.note(now, entry.Name, NewFirmware, status.Version)
+		}
+	}
+	entry.State, entry.Reason, entry.misses = Online, "", 0
+	entry.Seen, entry.Status = &now, &status
+}
+
+// failed stores a request without a good answer. The last good values stay,
+// except the alert: an old alert state must not look like the state of now.
+func (f *Fleet) failed(index int, err error, now time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	entry := &f.entries[index]
+	entry.Reason = reasonOf(err)
+	entry.misses++
+	if entry.Status != nil {
+		old := *entry.Status // a copy: the page may be reading the first one
+		old.Alert = "unknown"
+		entry.Status = &old
+	}
+	slog.Debug("panel not read", "panel", entry.Name, "error", err)
+	if entry.misses >= missesToOffline && entry.State != Offline {
+		entry.State = Offline
+		f.note(now, entry.Name, WentOffline, entry.Reason)
+	}
+}
+
+// note adds an event. The caller holds the lock.
+func (f *Fleet) note(now time.Time, name string, kind EventKind, detail string) {
+	slog.Info("panel event", "panel", name, "event", kind, "detail", detail)
+	f.events = append(f.events, Event{now, name, kind, detail})
+	if len(f.events) > maxEvents {
+		f.events = append([]Event(nil), f.events[len(f.events)-maxEvents:]...)
+	}
+}
+
+// Snapshot returns copies of the panels and of the events, the oldest first.
+func (f *Fleet) Snapshot() ([]Entry, []Event) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return append([]Entry{}, f.entries...), append([]Event{}, f.events...)
+}
+
+// hasRestarted compares two answers of a panel that are `between` apart.
+// Without a restart its uptime grows by the same time. This also finds a
+// restart during a long silence, after which the uptime may be larger again.
+func hasRestarted(old, status panel.Status, between time.Duration) bool {
+	expected := old.Uptime + int64(between.Seconds())
+	return status.Uptime < old.Uptime || status.Uptime+restartSlack < expected
+}
+
+// reasonOf gives the short name of a failure; the page has the full text.
+func reasonOf(err error) string {
+	switch {
+	case errors.Is(err, panel.ErrLogin):
+		return "login"
+	case errors.Is(err, panel.ErrRefused):
+		return "refused"
+	case errors.Is(err, panel.ErrBadAnswer):
+		return "bad-answer"
+	default:
+		return "no-answer"
+	}
+}

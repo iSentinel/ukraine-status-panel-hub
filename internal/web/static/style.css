@@ -1,0 +1,44 @@
+/* Colours for the light theme; the dark one changes only these. */
+:root {
+  --back: #f3f5f8; --card: #ffffff; --line: #d8dee6; --text: #18212d;
+  --quiet: #566375; --good: #18794e; --warn: #8a5a00; --bad: #c0271d; --link: #0a5bd3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --back: #10151c; --card: #19212b; --line: #2d3947; --text: #e8edf3;
+    --quiet: #9aa8b8; --good: #4cc38a; --warn: #f0b429; --bad: #ff7b72; --link: #7ab0ff;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto; max-width: 1200px; padding: 16px;
+  background: var(--back); color: var(--text);
+  font: 16px/1.45 system-ui, sans-serif;
+}
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-bottom: 16px; }
+h1 { font-size: 1.5rem; margin: 0; }
+h2 { font-size: 1.15rem; margin: 28px 0 8px; }
+#summary { margin: 0; flex: 1; color: var(--quiet); }
+select {
+  font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--card); color: var(--text);
+}
+a { color: var(--link); }
+.cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.card h3 { margin: 0; min-width: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.state { font-weight: 600; text-align: right; }
+.address { margin: 0 0 8px; font-size: .9rem; overflow-wrap: anywhere; }
+.old dl { opacity: .65; } /* values of a panel that does not answer now */
+dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 14px; margin: 0; }
+dt { color: var(--quiet); }
+dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.good { color: var(--good); }
+.warn { color: var(--warn); }
+.bad { color: var(--bad); }
+.problem { border: 1px solid var(--bad); color: var(--bad); border-radius: 8px; padding: 10px 14px; }
+#events { list-style: none; margin: 0; padding: 0; }
+#events li { padding: 7px 0; border-bottom: 1px solid var(--line); }
+#events time { color: var(--quiet); margin-right: 10px; }
+footer { margin-top: 28px; color: var(--quiet); font-size: .9rem; }
