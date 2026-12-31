@@ -74,8 +74,8 @@ async function ask(path, options) {
 
 async function showAll() {
   const {now, panels} = await ask("/api/panels");
-  panels.sort((a, b) => b.last_at - a.last_at);
-  const silent = panels.filter((p) => now - p.last_at > SILENT_SEC).length;
+  panels.sort((a, b) => b.report_at - a.report_at);
+  const silent = panels.filter((p) => now - p.report_at > SILENT_SEC).length;
   note.textContent = panels.length
     ? `Кубиков: ${panels.length}, молчат больше часа: ${silent}. Время киевское, счётчики за 24 часа.`
     : "Отчётов ещё нет.";
@@ -83,7 +83,7 @@ async function showAll() {
     ["Кубик", "Модель", "Версия", "Последний отчёт", "Запуски", "Сбои", "Потери Wi-Fi", "Мин. память", "Сигнал"],
     panels.map((p) => [
       make("button", {className: "link", onclick: () => { location.hash = p.id; }}, p.id.slice(0, 8).toUpperCase()),
-      p.last.model, p.last.fw, {text: when(p.last_at), bad: now - p.last_at > SILENT_SEC},
+      p.last.model, p.last.fw, {text: when(p.report_at), bad: now - p.report_at > SILENT_SEC},
       p.day?.starts, {text: p.day?.crashes, bad: p.day?.crashes > 0}, p.day?.drops, p.day?.low,
       `${p.last.wifi.rssi} дБм`])));
 }

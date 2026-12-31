@@ -3,14 +3,18 @@ CREATE TABLE panels (
   id TEXT PRIMARY KEY,
   key_hash TEXT NOT NULL,
   first_at INTEGER NOT NULL,
-  last_at INTEGER NOT NULL,
-  last_body TEXT,                    -- the newest report
+  last_at INTEGER NOT NULL,          -- last contact: also a repeated or a late report
+  -- The newest report: the one with the highest boot and n, and when it came.
+  boot INTEGER NOT NULL DEFAULT -1,
+  n INTEGER NOT NULL DEFAULT 0,
+  report_at INTEGER NOT NULL DEFAULT 0,
+  body TEXT NOT NULL DEFAULT '{}',
   crash_told_at INTEGER NOT NULL DEFAULT 0,
   silence_told INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
 
 -- The reports as they came, after the check in src/report.js.
--- A report that is sent again replaces the first one.
+-- A report never changes: one that is sent again is ignored.
 CREATE TABLE reports (
   panel TEXT NOT NULL,
   boot INTEGER NOT NULL,

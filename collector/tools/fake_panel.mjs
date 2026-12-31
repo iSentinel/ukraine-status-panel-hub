@@ -11,7 +11,7 @@ const hex = (bytes) => randomBytes(bytes).toString("hex");
 /** A report as the firmware makes it. `changes` replaces whole fields. */
 export function makeReport(changes = {}) {
   return {
-    v: 1, id: hex(16), boot: randomInt(2 ** 32), n: 1, sec: 900, up: 900,
+    v: 1, id: hex(16), boot: 1, n: 1, sec: 900, up: 900,
     model: "ultra", fw: "0.7.1", build: "f6ddc6a4", start: "update", starts: 1, crashes: 0,
     mem: { free: 21400 + randomInt(900), low: 9200 + randomInt(900), block: 15200, stack: 1900 },
     wifi: { rssi: -60 - randomInt(9), ch: 3, drops: 0, longest: 0, reordered: 2, lost: 0, skips: 0,
@@ -29,10 +29,10 @@ export const sendReport = (server, key, report) => fetch(`${server}/v1/report`, 
 
 async function run([server, reports = "3", pause = "61"]) {
   if (!server) throw new Error("Usage: node tools/fake_panel.mjs <address> [reports] [seconds]");
-  const key = hex(16), id = hex(16), boot = randomInt(2 ** 32);
+  const key = hex(16), id = hex(16);
   for (let n = 1; n <= Number(reports); n++) {
     if (n > 1) await new Promise((done) => setTimeout(done, Number(pause) * 1000));
-    const answer = await sendReport(server, key, makeReport({ id, boot, n, up: n * 900, starts: n === 1 ? 1 : 0 }));
+    const answer = await sendReport(server, key, makeReport({ id, n, up: n * 900, starts: n === 1 ? 1 : 0 }));
     console.log(`report ${n}: ${answer.status}`);
   }
 }

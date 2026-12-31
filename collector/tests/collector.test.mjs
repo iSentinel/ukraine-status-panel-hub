@@ -4,6 +4,8 @@ import { createServer } from "node:http";
 import { after, before, beforeEach, test } from "node:test";
 import { chromium } from "playwright";
 import { createTestHarness } from "wrangler";
+import * as store from "../src/store.js";
+import { sha256 } from "../src/text.js";
 import { makeReport, sendReport } from "../tools/fake_panel.mjs";
 
 const PASSWORD = "a-long-test-password";
@@ -98,13 +100,67 @@ test("limits: size, frequency, key, method", async () => {
   assert.equal((await rows("SELECT * FROM reports")).length, 1);
 });
 
-test("a report sent again replaces the first one", async () => {
+test("a body without a length is cut off at the limit", async () => {
+  const body = ReadableStream.from(Array(4).fill(new Uint8Array(512).fill(32)));   // no Content-Length
+  const answer = await fetch(`${url}/v1/report`,
+    { method: "POST", headers: { Authorization: `Bearer ${KEY}` }, body, duplex: "half" });
+  assert.equal(answer.status, 413);
+});
+
+test("of reports sent at the same moment one is taken", async () => {
   const report = makeReport();
-  await send(report);
-  await passMinute();
-  assert.equal(await send({ ...report, sec: 1800 }), 204);
-  const stored = await rows("SELECT body FROM reports");
-  assert.deepEqual(stored.map((r) => JSON.parse(r.body).sec), [1800]);
+  const answers = await Promise.all(Array.from({ length: 12 }, (_, i) => send({ ...report, n: i + 1 })));
+  assert.deepEqual(answers.sort(), [204, ...Array(11).fill(429)]);
+  assert.equal((await rows("SELECT * FROM reports")).length, 1);
+});
+
+test("two keys at the same moment: one of them gets the panel", async () => {
+  const report = makeReport();
+  const answers = await Promise.all([send(report, KEY), send(report, OTHER_KEY)]);
+  assert.deepEqual(answers.sort(), [204, 403]);
+});
+
+test("a report that was under way during a deletion leaves nothing behind", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const [oldKey, newKey] = [await sha256(KEY), await sha256(OTHER_KEY)];
+  const report = makeReport();
+  assert.equal((await store.saveReport(db, report, oldKey, now - 120)).status, 204);
+  assert.equal(await store.deletePanel(db, report.id, oldKey), true);
+  const fresh = { ...report, up: 5 };
+  assert.equal((await store.saveReport(db, fresh, newKey, now - 100)).status, 204);
+  // The old request comes last: the panel has a new key now.
+  assert.equal((await store.saveReport(db, { ...report, n: 9 }, oldKey, now)).status, 403);
+  assert.equal(await store.deletePanel(db, report.id, oldKey), false);
+  assert.deepEqual((await rows("SELECT body FROM reports")).map((r) => JSON.parse(r.body)), [fresh]);
+  assert.deepEqual(JSON.parse((await rows("SELECT body FROM panels"))[0].body), fresh);
+});
+
+test("reports and deletions mixed: no report without its panel", async () => {
+  const report = makeReport();
+  const forget = () => fetch(`${url}/v1/forget`,
+    { method: "POST", headers: { Authorization: `Bearer ${KEY}` }, body: report.id });
+  await Promise.all(Array.from({ length: 30 }, (_, i) => i % 3 ? send({ ...report, n: i }) : forget()));
+  assert.equal((await rows("SELECT * FROM reports WHERE panel NOT IN (SELECT id FROM panels)")).length, 0);
+});
+
+test("a repeat after midnight changes nothing, a late report is not the newest", async () => {
+  const midnight = Date.UTC(2026, 11, 30, 22) / 1000;       // in Kyiv
+  const key = await sha256(KEY);
+  const report = makeReport({ boot: 7, n: 5, crashes: 1 });
+  const save = (changes, at) => store.saveReport(db, { ...report, ...changes }, key, at);
+  assert.deepEqual(await save({}, midnight - 60), { status: 204, isNew: true });
+  assert.deepEqual(await save({ crashes: 9 }, midnight + 60), { status: 204, isNew: false });
+  assert.deepEqual(await save({ n: 4 }, midnight + 120), { status: 204, isNew: true });
+  assert.deepEqual(await save({ boot: 6, n: 80 }, midnight + 180), { status: 204, isNew: true });
+  const [panel] = await rows("SELECT * FROM panels");
+  assert.deepEqual([panel.boot, panel.n, panel.report_at, panel.last_at], [7, 5, midnight - 60, midnight + 180]);
+  assert.deepEqual(JSON.parse(panel.body), report);
+  await store.tidy(db, midnight + 3600);
+  assert.deepEqual((await rows("SELECT day, crashes FROM days")), [{ day: "2026-12-30", crashes: 1 }]);
+  const [listed] = await store.listPanels(db, midnight + 3600);
+  assert.equal(listed.day.crashes, 3);                      // three different reports
+  await save({ boot: 8, n: 1 }, midnight + 240);
+  assert.equal((await rows("SELECT boot FROM panels"))[0].boot, 8);
 });
 
 test("strangers cannot add panels without end", async () => {

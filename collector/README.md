@@ -70,14 +70,18 @@ through the collector.
 | Answer | Meaning |
 |---|---|
 | 204 | done |
-| 400, 411, 413 | not in the format, no length, too long |
+| 400, 413 | not in the format, too long |
 | 401, 403 | no key, or the key of another panel |
 | 429 | less than a minute after the last report |
 | 503 | too many panels: 200 in all, 50 new ones a day |
 
-A panel counts from its last report that got 204. When an answer is lost, it
-sends the report again with the same `boot` and `n`; the new one replaces the
-old one, so nothing is counted twice.
+A report is known by the number of the panel, `boot` (higher at every start) and
+`n` (its number since the start), and never changes. The counters cover the time
+since the report before it. Until a report gets 204, the panel sends the same
+report again, not newer counters under the same number: the collector ignores a
+report that it already has, keeps the time when the first one came, and answers
+204. So nothing is counted twice, also around midnight. A late report is stored,
+but the page goes on showing the newest one.
 
 ## Limits
 

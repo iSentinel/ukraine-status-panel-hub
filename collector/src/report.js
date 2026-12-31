@@ -44,15 +44,15 @@ const address = text(/^[0-9a-f]{8}$/);
 const reportShape = shape({
   v: whole(1, 1),                             // version of this format
   id: text(/^[0-9a-f]{32}$/),                 // random number of the panel
-  boot: count,                                // random number of this start
+  boot: count,                                // number of this start, higher at every start
   n: whole(1, U32),                           // number of the report since the start
-  sec: whole(0, 31 * 86400),                  // seconds that the counters below cover
+  sec: whole(0, 31 * 86400),                  // seconds that the counters of this report cover
   up: count,                                  // seconds since the start
   model: oneOf(MODELS),
   fw: text(/^\d{1,3}\.\d{1,3}\.\d{1,3}(-[a-z0-9.-]{1,14})?$/),
   build: text(/^[0-9a-f]{8,16}$/),
   start: oneOf(START_CAUSES),
-  starts: whole(0, 65535),                    // starts since the last delivered report
+  starts: whole(0, 65535),                    // starts since the last report
   crashes: whole(0, 65535),                   // ... how many of them after a crash
   mem: shape({ free: count, low: count, block: count, stack: count }),
   wifi: shape(

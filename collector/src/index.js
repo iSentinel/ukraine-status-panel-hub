@@ -26,12 +26,16 @@ const PAGE_HEADERS = {
 const empty = (status) => new Response(null, { status });
 const json = (data) => Response.json(data, { headers: { "Cache-Control": "no-store" } });
 
-/** The body of a request, or a refusal when it is too long or has no length. */
+/** The body of a request, or null when it is too long. Reads no more than the limit. */
 async function readBody(request) {
-  const length = request.headers.get("Content-Length");
-  if (length === null) return { refusal: empty(411) };
-  if (Number(length) > REPORT_MAX_BYTES) return { refusal: empty(413) };
-  return { body: await request.text() };
+  const decoder = new TextDecoder();
+  let size = 0, body = "";
+  for await (const part of request.body ?? []) {
+    size += part.byteLength;
+    if (size > REPORT_MAX_BYTES) return null;   // leaving the loop cancels the rest
+    body += decoder.decode(part, { stream: true });
+  }
+  return body + decoder.decode();
 }
 
 /** The key of the panel: "Authorization: Bearer <32 hexadecimal digits>". */
@@ -42,35 +46,26 @@ const readKey = (request) =>
 async function takeReport(request, env, ctx) {
   const key = readKey(request);
   if (!key) return empty(401);
-  const { body, refusal } = await readBody(request);
-  if (refusal) return refusal;
+  const body = await readBody(request);
+  if (body === null) return empty(413);
   const report = readReport(body);
   if (!report) return empty(400);
 
   const now = Math.floor(Date.now() / 1000);
-  const keyHash = await sha256(key);
-  const panel = await store.findPanel(env.DB, report.id);
-  if (panel && panel.key_hash !== keyHash) return empty(403);
-  if (panel && now - panel.last_at < store.MIN_GAP_SEC) return empty(429);
-  if (!panel && !(await store.addPanel(env.DB, report.id, keyHash, now))) return empty(503);
-
-  await store.saveReport(env.DB, report, now);
-  if (report.crashes > 0 && (await store.claimCrashMessage(env.DB, report.id, now)))
+  const { status, isNew } = await store.saveReport(env.DB, report, await sha256(key), now);
+  if (isNew && report.crashes > 0 && (await store.claimCrashMessage(env.DB, report.id, now)))
     ctx.waitUntil(tell(env, crashText(report)));
-  return empty(204);
+  return empty(status);
 }
 
 /** A panel asks to delete its data. An unknown panel gets the same answer: nothing is left. */
 async function forgetPanel(request, env) {
   const key = readKey(request);
   if (!key) return empty(401);
-  const { body, refusal } = await readBody(request);
-  if (refusal) return refusal;
+  const body = await readBody(request);
+  if (body === null) return empty(413);
   if (!/^[0-9a-f]{32}$/.test(body)) return empty(400);
-  const panel = await store.findPanel(env.DB, body);
-  if (panel && panel.key_hash !== (await sha256(key))) return empty(403);
-  if (panel) await store.deletePanel(env.DB, body);
-  return empty(204);
+  return empty((await store.deletePanel(env.DB, body, await sha256(key))) ? 204 : 403);
 }
 
 /** True when the request has the password of the owner (HTTP Basic, any user name). */
