@@ -2,7 +2,7 @@
 
 Status: the first version is in development; no acceptance gate is completed.
 
-Done so far, a part of HUB-01 and HUB-02: a read-only page with the state of all panels over their HTTP API, an image for Docker, a service for Debian 13 and CI. Without a database, pairing and MQTT, which the page does not need.
+Done so far, a part of HUB-01 and HUB-02: a read-only page with the state of all panels over their HTTP API, an image for Docker, a service for Debian 13 and CI. A part of HUB-04 and HUB-06: the Hub shows values of a UPS (NUT), a Proxmox server and own programs on the panels over their HTTP API ([docs/VALUES.md](docs/VALUES.md)). Without a database, pairing and MQTT, which the page does not need.
 
 Source: [RFC #502](https://github.com/iSentinel/ukraine-status-panel-mini/issues/502).
 
@@ -33,4 +33,5 @@ Fetch official release manifests and binaries once; verify signed manifest and S
 - HUB-05 signed OTA catalog, compatibility tests, canary/rollback.
 - HUB-06 remaining providers, profile management, declarative widgets. AI limits: `tools/ai_limits_to_panel.py` works without the server until then ([docs/AI_LIMITS.md](docs/AI_LIMITS.md)).
 - HUB-07 24h/72h soak on Ultra/SDC2/other variants, network/power failure injection, router tests.
+- HUB-08 after the functions are ready: containers for routers and other small devices. ARM images, little memory and disk space, no additional programs. Until then new functions must keep this possible.
 Proposed gates: no regressions in standalone builds or alert timing, preserve existing OTA reserve and Wi-Fi heap guards; measure heap/maxblock/loop latency/reconnects before and after; LAN push p95 <250ms after Hub receives data, 10/50 simulated panels, zero watchdog resets during soak. Resource budgets and deployment commands must be verified before publishing. Concept only, no firmware or deployment changes yet.

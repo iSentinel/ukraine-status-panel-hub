@@ -104,9 +104,45 @@ function card(panel) {
   if (panel.reason) made.append(element('p', look, texts[panel.reason]));
   const list = element('dl');
   if (isOld && panel.seen) list.append(element('dt', '', texts.seen), element('dd', '', moment(panel.seen)));
-  for (const [name, value, colour] of panel.status ? rows(panel.status) : []) {
+  for (const [name, value, colour] of [...(panel.status ? rows(panel.status) : []), shownRow(panel)].filter(Boolean)) {
     list.append(element('dt', '', name), element('dd', colour, value));
   }
+  made.append(list);
+  return made;
+}
+
+/** What the Hub shows on the panel, and why the panel did not take it. */
+function shownRow(panel) {
+  if (!panel.shown) return null;
+  const { source, reason } = panel.shown;
+  if (!reason) return [texts.shows, source, ''];
+  // "refused" has a text of its own for requests of the state.
+  return [texts.shows, `${source}: ${texts[reason === 'refused' ? 'notTaken' : reason]}`, 'warn'];
+}
+
+/** One value of a source as a text; a value that is not known is a dash. */
+function valueText(item) {
+  if (item.v === null) return '–';
+  const digits = { maximumFractionDigits: item.d ?? 2, minimumFractionDigits: item.d ?? 0 };
+  const value = typeof item.v === 'number' ? item.v.toLocaleString(texts.locale, digits) : item.v;
+  return item.u ? `${value} ${item.u}` : value;
+}
+
+/** The card of one source of values. */
+function sourceCard(source) {
+  const isFresh = source.fresh && !lost;
+  const made = element('article', isFresh ? 'card' : 'card old');
+  const top = element('div', 'top');
+  const state = source.screen ? (isFresh ? 'freshValues' : 'oldValues') : 'noValues';
+  top.append(element('h3', '', source.screen ? source.screen.title : source.name),
+    element('span', `state ${isFresh ? 'good' : ''}`, texts[state]));
+  made.append(top, element('p', 'address', [source.name, source.screen?.status].filter(Boolean).join(' · ')));
+  if (source.error) made.append(element('p', 'warn', source.error));
+  const list = element('dl');
+  for (const item of source.screen ? source.screen.items : []) {
+    list.append(element('dt', '', item.name), element('dd', { ok: 'good', warn: 'warn', bad: 'bad' }[item.st] || '', valueText(item)));
+  }
+  if (source.seen) list.append(element('dt', '', texts.seen), element('dd', '', moment(source.seen)));
   made.append(list);
   return made;
 }
@@ -137,6 +173,8 @@ function draw() {
   const online = panels.filter((panel) => panel.state === 'online').length;
   byId('summary').textContent = lost ? '' : texts.summary(online, panels.length);
   byId('panels').replaceChildren(...panels.map(card));
+  byId('values').hidden = !data.sources.length;
+  byId('sources').replaceChildren(...data.sources.map(sourceCard));
   const lines = data.events.toReversed().map(eventLine);
   byId('events').replaceChildren(...(lines.length ? lines : [element('li', '', texts.noEvents)]));
   byId('version').textContent = `USP Hub ${data.version}`;

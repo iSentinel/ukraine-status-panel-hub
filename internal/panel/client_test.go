@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -104,6 +105,43 @@ func TestSlowPanelIsGivenUp(t *testing.T) {
 	host := strings.TrimPrefix(server.URL, "http://")
 	if _, err := NewClient("").Read(ctx, config.Panel{Host: host}); !errors.Is(err, ErrNoAnswer) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestShow(t *testing.T) {
+	for code, want := range map[int]error{200: nil, 409: ErrOff, 503: ErrBusy, 400: ErrRefused, 302: ErrRefused} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			if r.Method != "POST" || r.URL.Path != "/api/widgets" || string(body) != "{}" ||
+				r.Header.Get("Content-Type") != "application/json" {
+				t.Errorf("wrong request: %s %s %q", r.Method, r.URL.Path, body)
+			}
+			w.WriteHeader(code)
+		}))
+		host := strings.TrimPrefix(server.URL, "http://")
+		err := NewClient("").Show(context.Background(), config.Panel{Host: host}, []byte("{}"))
+		server.Close()
+		if !errors.Is(err, want) {
+			t.Errorf("HTTP %d: %v", code, err)
+		}
+	}
+}
+
+func TestShowWithPassword(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.Header.Get("Authorization") == "" {
+			w.Header().Set("WWW-Authenticate", `Digest realm="USP", qop="auth", nonce="1"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		got = string(body)
+	}))
+	defer server.Close()
+	target := config.Panel{Host: strings.TrimPrefix(server.URL, "http://"), User: "admin"}
+	if err := NewClient("secret").Show(context.Background(), target, []byte("{}")); err != nil || got != "{}" {
+		t.Errorf("the second request must carry the values too: %q, %v", got, err)
 	}
 }
 

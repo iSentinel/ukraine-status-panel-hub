@@ -9,12 +9,13 @@ import (
 )
 
 func TestGoodFile(t *testing.T) {
-	panels, err := parse([]byte("\xef\xbb\xbf" + `{"panels":[
+	file, err := parse([]byte("\xef\xbb\xbf" + `{"panels":[
 		{"name":"Кухня","host":"192.168.1.50"},
 		{"name":"Office","host":"usp-pro.local:8080","user":"me"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
+	panels := file.Panels
 	if len(panels) != 2 || panels[0].User != "admin" || panels[1].User != "me" {
 		t.Fatalf("wrong panels: %+v", panels)
 	}
@@ -60,6 +61,36 @@ func TestSameAddressTwice(t *testing.T) {
 		_, err := parse(fmt.Appendf(nil, list, test.first, test.second))
 		if (err == nil) != test.allowed {
 			t.Errorf("%s and %s: %v", test.first, test.second, err)
+		}
+	}
+}
+
+func TestSources(t *testing.T) {
+	const file = `{"panels":[{"name":"a","host":"b"}],%s}`
+	good := `"language":"en","show":{"a":["ups","own"]},"sources":{
+		"ups":{"type":"nut","address":"127.0.0.1:3493","ups":"ups"},
+		"pve":{"type":"proxmox","url":"https://10.0.0.1:8006/"},"own":{"type":"values"}}`
+	read, err := parse(fmt.Appendf(nil, file, good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Sources["ups"].Title != "UPS" || read.Sources["pve"].URL != "https://10.0.0.1:8006" {
+		t.Errorf("wrong sources: %+v", read.Sources)
+	}
+	for name, text := range map[string]string{
+		"language":       `"language":"de"`,
+		"type":           `"sources":{"a":{"type":"x"}}`,
+		"name":           `"sources":{"A b":{"type":"values"}}`,
+		"no address":     `"sources":{"a":{"type":"nut","ups":"ups"}}`,
+		"command in UPS": `"sources":{"a":{"type":"nut","address":"b:1","ups":"a\nFSD b"}}`,
+		"not encrypted":  `"sources":{"a":{"type":"proxmox","url":"http://b:8006"}}`,
+		"token inside":   `"sources":{"a":{"type":"proxmox","url":"https://b:8006","token":"c"}}`,
+		"long title":     `"sources":{"a":{"type":"values","title":"` + strings.Repeat("a", 33) + `"}}`,
+		"unknown panel":  `"show":{"b":[]}`,
+		"unknown source": `"show":{"a":["x"]}`,
+	} {
+		if _, err := parse(fmt.Appendf(nil, file, text)); err == nil {
+			t.Errorf("%s: the file was taken", name)
 		}
 	}
 }

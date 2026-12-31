@@ -206,9 +206,10 @@ class AiTests(unittest.TestCase):
 class PanelTests(unittest.TestCase):
     """What is sent to the panel, and what happens when it refuses."""
 
-    def send_to(self, status):
-        """Send made-up limits to a panel that answers with `status`."""
-        seen = []
+    def send_to(self, status, where="--panel", page=""):
+        """Send made-up limits to a panel or a Hub that answers with `status`."""
+        seen, keys = [], []
+        self.keys = keys
 
         class Panel(BaseHTTPRequestHandler):
             """Notes every text it gets."""
@@ -216,6 +217,7 @@ class PanelTests(unittest.TestCase):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 seen.append((self.path, json.loads(body)))
+                keys.append(self.headers["Authorization"])
                 self.answer(status)
 
             def do_GET(self):
@@ -238,7 +240,7 @@ class PanelTests(unittest.TestCase):
                 mock.patch.object(tool, "read_limits", return_value=items), \
                 mock.patch.object(tool, "logger"):
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            code = tool.main(["claude", "--panel", f"http://127.0.0.1:{server.server_port}"])
+            code = tool.main(["claude", where, f"http://127.0.0.1:{server.server_port}{page}"])
             server.shutdown()
         return code, seen
 
@@ -249,6 +251,17 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(path, "/api/widgets")
         self.assertEqual((text["layout"], text["ttl"], text["keep"]), ("cards", 900, 1800))
         self.assertEqual(text["items"][0]["v"], 80)
+
+    def test_limits_reach_the_hub(self):
+        with mock.patch.dict(os.environ, {"USP_HUB_VALUES_KEY": "made-up"}):
+            code, seen = self.send_to(204, "--hub", "/api/values/ai")
+        self.assertEqual((code, [path for path, _ in seen], self.keys),
+                         (0, ["/api/values/ai"], ["Bearer made-up"]))
+
+    def test_key_of_the_hub_does_not_go_to_a_panel(self):
+        with mock.patch.dict(os.environ, {"USP_HUB_VALUES_KEY": "made-up"}):
+            self.send_to(200)
+        self.assertEqual(self.keys, [None])
 
     def test_panel_refuses(self):
         self.assertEqual(self.send_to(409)[0], 1)

@@ -1,6 +1,7 @@
 // Package web serves the page of the Hub and the data behind it.
 //
-// Everything here only reads: there is no address that changes something.
+// The page only reads. The one address that takes something is
+// /api/values/NAME: a program with the right key can send values there.
 package web
 
 import (
@@ -8,6 +9,8 @@ import (
 	"crypto/subtle"
 	"embed"
 	"encoding/json"
+	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -17,6 +20,7 @@ import (
 	"time"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
 
 //go:embed static
@@ -32,17 +36,32 @@ type Fleet interface {
 	Snapshot() ([]fleet.Entry, []fleet.Event)
 }
 
-// answer is the reply of /api/panels.
-type answer struct {
-	Version string        `json:"version"` // of the Hub
-	Now     time.Time     `json:"now"`     // the clock of the Hub
-	Panels  []fleet.Entry `json:"panels"`
-	Events  []fleet.Event `json:"events"` // the oldest first
+// Board is the source and the place of the values. values.Board is the real one.
+type Board interface {
+	Snapshot(now time.Time) []values.Source
+	Put(name string, screen values.Screen, now time.Time) error
 }
 
-// Handler returns the whole web part. password protects the page (any login
-// name); when it is empty, the page is open to the home network.
-func Handler(source Fleet, version, password string) http.Handler {
+// Options are the settings of the web part.
+type Options struct {
+	Version  string
+	Password string          // of the page; empty: open to the home network
+	Key      string          // for /api/values; empty: nobody can send
+	Senders  map[string]bool // sources whose values come over /api/values
+}
+
+// answer is the reply of /api/panels.
+type answer struct {
+	Version string          `json:"version"` // of the Hub
+	Now     time.Time       `json:"now"`     // the clock of the Hub
+	Panels  []fleet.Entry   `json:"panels"`
+	Events  []fleet.Event   `json:"events"` // the oldest first
+	Sources []values.Source `json:"sources"`
+}
+
+// Handler returns the whole web part. The password protects the page (any
+// login name), the key protects the address for values.
+func Handler(source Fleet, board Board, options Options) http.Handler {
 	static, err := fs.Sub(files, "static")
 	if err != nil {
 		panic(err) // the folder is a part of the program
@@ -52,12 +71,47 @@ func Handler(source Fleet, version, password string) http.Handler {
 	mux.HandleFunc("GET /api/panels", func(w http.ResponseWriter, _ *http.Request) {
 		panels, events := source.Snapshot()
 		w.Header().Set("Content-Type", "application/json")
-		reply := answer{version, time.Now(), panels, events}
+		now := time.Now()
+		reply := answer{options.Version, now, panels, events, board.Snapshot(now)}
 		if err := json.NewEncoder(w).Encode(reply); err != nil {
 			slog.Debug("the reply was not sent", "error", err)
 		}
 	})
-	return withHeaders(guard(mux, password))
+	all := http.NewServeMux()
+	all.Handle("/", guard(mux, options.Password))
+	all.Handle("POST /api/values/{name}", receive(board, options))
+	return withHeaders(all)
+}
+
+// receive takes values from a program: the same text as for /api/widgets of
+// a panel, with the header "Authorization: Bearer KEY".
+func receive(board Board, options Options) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key, isKey := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if options.Key == "" || !isKey || !samePassword(key, options.Key) {
+			http.Error(w, "The key is missing or wrong.", http.StatusUnauthorized)
+			return
+		}
+		name := r.PathValue("name")
+		if !options.Senders[name] {
+			http.Error(w, "There is no source of the type values with this name.", http.StatusNotFound)
+			return
+		}
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, values.MaxBytes))
+		if err != nil {
+			http.Error(w, fmt.Sprintf("At most %d bytes.", values.MaxBytes), http.StatusRequestEntityTooLarge)
+			return
+		}
+		screen, err := values.Parse(raw)
+		if err == nil {
+			err = board.Put(name, screen, time.Now())
+		}
+		if err != nil {
+			http.Error(w, "Wrong values: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // withHeaders forbids the browser to load anything from other addresses, to

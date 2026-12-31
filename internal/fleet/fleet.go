@@ -64,18 +64,32 @@ type Entry struct {
 	Reason string        `json:"reason"` // why the last request failed, or ""
 	Seen   *time.Time    `json:"seen"`   // the last good answer, or nothing
 	Status *panel.Status `json:"status"` // from the last good answer, or nothing
+	Shown  *Shown        `json:"shown"`  // the last values sent to it, or nothing
 	misses int           // failed requests in a row
 }
 
-// Reader reads one panel. panel.Client is the real one.
-type Reader interface {
+// Shown says which values the Hub has sent to a panel last.
+type Shown struct {
+	Source string `json:"source"`
+	Reason string `json:"reason"` // why the panel did not take them, or ""
+}
+
+// Client talks to one panel. panel.Client is the real one.
+type Client interface {
 	Read(ctx context.Context, target config.Panel) (panel.Status, error)
+	Show(ctx context.Context, target config.Panel, body []byte) error
+}
+
+// Board says what a panel shows now. values.Board is the real one.
+type Board interface {
+	Next(panel string, now time.Time) (source string, body []byte)
 }
 
 // Fleet is the list of panels with their states.
 type Fleet struct {
 	panels []config.Panel
-	reader Reader
+	client Client
+	board  Board
 
 	mu      sync.RWMutex // guards the two lists below
 	entries []Entry
@@ -83,8 +97,8 @@ type Fleet struct {
 }
 
 // New makes the list. Nothing is asked before Run.
-func New(panels []config.Panel, reader Reader) *Fleet {
-	fleet := &Fleet{panels: panels, reader: reader}
+func New(panels []config.Panel, client Client, board Board) *Fleet {
+	fleet := &Fleet{panels: panels, client: client, board: board}
 	for _, target := range panels {
 		fleet.entries = append(fleet.entries,
 			Entry{Name: target.Name, Host: target.Host, State: Waiting})
@@ -107,7 +121,7 @@ func (f *Fleet) watch(ctx context.Context, index int) {
 	ticker := time.NewTicker(Interval)
 	defer ticker.Stop()
 	for {
-		status, err := f.reader.Read(ctx, f.panels[index])
+		status, err := f.client.Read(ctx, f.panels[index])
 		if ctx.Err() != nil {
 			return // the Hub stops: this is not a failure of the panel
 		}
@@ -115,6 +129,7 @@ func (f *Fleet) watch(ctx context.Context, index int) {
 			f.failed(index, err, time.Now())
 		} else {
 			f.answered(index, status, time.Now())
+			f.show(ctx, index)
 		}
 		select {
 		case <-ctx.Done():
@@ -122,6 +137,24 @@ func (f *Fleet) watch(ctx context.Context, index int) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// show sends the next values to a panel that has just answered. It is a step
+// of the same loop, so a panel never gets two requests at a time.
+func (f *Fleet) show(ctx context.Context, index int) {
+	target := f.panels[index]
+	source, body := f.board.Next(target.Name, time.Now())
+	if source == "" {
+		return
+	}
+	shown := &Shown{Source: source}
+	if err := f.client.Show(ctx, target, body); err != nil {
+		shown.Reason = reasonOf(err)
+		slog.Debug("values not taken", "panel", target.Name, "source", source, "error", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.entries[index].Shown = shown
 }
 
 // answered stores a good answer and notes what has changed since the last one.
@@ -195,6 +228,10 @@ func reasonOf(err error) string {
 		return "login"
 	case errors.Is(err, panel.ErrRefused):
 		return "refused"
+	case errors.Is(err, panel.ErrOff):
+		return "off"
+	case errors.Is(err, panel.ErrBusy):
+		return "busy"
 	case errors.Is(err, panel.ErrBadAnswer):
 		return "bad-answer"
 	default:

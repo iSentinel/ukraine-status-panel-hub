@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +16,23 @@ func TestLockedPanelsNeedLockedHub(t *testing.T) {
 	err := run(context.Background(), options{panels: example, panelPassword: "secret"})
 	if err == nil || !strings.Contains(err.Error(), "USP_HUB_PASSWORD") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestSourcesNeedTheirKeys(t *testing.T) {
+	const list = `{"panels":[{"name":"a","host":"b"}],"sources":{"x":%s}}`
+	for want, source := range map[string]string{
+		"PROXMOX_TOKEN":      `{"type":"proxmox","url":"https://127.0.0.1:1"}`,
+		"USP_HUB_VALUES_KEY": `{"type":"values"}`,
+	} {
+		path := filepath.Join(t.TempDir(), "panels.json")
+		if err := os.WriteFile(path, fmt.Appendf(nil, list, source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := run(context.Background(), options{panels: path, valuesKey: "too short"})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want %s", err, want)
+		}
 	}
 }
 

@@ -14,7 +14,7 @@ import (
 var start = time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 
 // one makes a fleet of a single panel that is not asked by itself.
-func one() *Fleet { return New([]config.Panel{{Name: "Kitchen", Host: "a"}}, nil) }
+func one() *Fleet { return New([]config.Panel{{Name: "Kitchen", Host: "a"}}, nil, nil) }
 
 // good is an answer of a panel that works for `uptime` seconds.
 func good(uptime int64) panel.Status {
@@ -116,9 +116,28 @@ func TestEventsAreLimited(t *testing.T) {
 }
 
 // slowReader never answers for the panel "stuck" and counts the others.
-type slowReader struct{ asked chan string }
+type slowReader struct {
+	asked chan string
+	shown []string // what the panel "fine" has got
+	busy  error    // its answer to the values
+}
 
-func (r slowReader) Read(ctx context.Context, target config.Panel) (panel.Status, error) {
+// turns is a board with values for one panel only.
+type turns struct{}
+
+func (turns) Next(name string, _ time.Time) (string, []byte) {
+	if name != "fine" {
+		return "", nil
+	}
+	return "ups", []byte("{}")
+}
+
+func (r *slowReader) Show(_ context.Context, target config.Panel, body []byte) error {
+	r.shown = append(r.shown, target.Name+string(body))
+	return r.busy
+}
+
+func (r *slowReader) Read(ctx context.Context, target config.Panel) (panel.Status, error) {
 	if target.Name == "stuck" {
 		<-ctx.Done()
 		return panel.Status{}, panel.ErrNoAnswer
@@ -129,8 +148,8 @@ func (r slowReader) Read(ctx context.Context, target config.Panel) (panel.Status
 
 func TestStuckPanelDoesNotDelayOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		reader := slowReader{make(chan string, 100)}
-		f := New([]config.Panel{{Name: "stuck"}, {Name: "fine"}}, reader)
+		reader := &slowReader{asked: make(chan string, 100), busy: panel.ErrOff}
+		f := New([]config.Panel{{Name: "stuck"}, {Name: "fine"}}, reader, turns{})
 		ctx, cancel := context.WithTimeout(context.Background(), 10*Interval+time.Second)
 		defer cancel()
 		f.Run(ctx)
@@ -139,6 +158,11 @@ func TestStuckPanelDoesNotDelayOthers(t *testing.T) {
 		}
 		if entries, _ := f.Snapshot(); entries[0].State != Waiting {
 			t.Error("stopping the Hub must not count as a failure of a panel")
+		} else if entries[0].Shown != nil || *entries[1].Shown != (Shown{"ups", "off"}) {
+			t.Errorf("wrong values sent: %+v", entries[1].Shown)
+		}
+		if len(reader.shown) != 11 || reader.shown[0] != "fine{}" {
+			t.Errorf("sent %v", reader.shown)
 		}
 	})
 }
