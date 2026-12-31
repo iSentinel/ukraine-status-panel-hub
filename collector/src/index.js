@@ -52,8 +52,9 @@ async function takeReport(request, env, ctx) {
   if (!report) return empty(400);
 
   const now = Math.floor(Date.now() / 1000);
-  const { status, isNew } = await store.saveReport(env.DB, report, await sha256(key), now);
-  if (isNew && report.crashes > 0 && (await store.claimCrashMessage(env.DB, report.id, now)))
+  const keyHash = await sha256(key);
+  const { status, isNew } = await store.saveReport(env.DB, report, keyHash, now);
+  if (isNew && report.crashes > 0 && (await store.claimCrashMessage(env.DB, report.id, keyHash, now)))
     ctx.waitUntil(tell(env, crashText(report)));
   return empty(status);
 }

@@ -83,6 +83,7 @@ test("every optional field is accepted", async () => {
   assert.equal(await send(makeReport({
     crashes: 1, crash: { reason: 2, up: 77, cause: 28, at: "40201234", data: "00000000", trace: ["40201234"] },
     offline: [[3, 9000, 2, 0]],
+    steps: { name: 1, connection: 1, tls: 1, answer: 1, refused: 1, wifi: 1, putOff: 1 },
   })), 204);
 });
 
@@ -191,6 +192,15 @@ test("a crash gives one message an hour", async () => {
   assert.equal(messages.length, 1);
   assert.equal(messages[0].path, "/bottoken/sendMessage");
   assert.match(messages[0].text, new RegExp(report.id.slice(0, 8).toUpperCase()));
+});
+
+test("only the panel with the current key takes the message about its crash", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const report = makeReport();
+  const [oldKey, newKey] = [await sha256(KEY), await sha256(OTHER_KEY)];
+  await store.saveReport(db, report, newKey, now);
+  assert.equal(await store.claimCrashMessage(db, report.id, oldKey, now), false);
+  assert.equal(await store.claimCrashMessage(db, report.id, newKey, now), true);
 });
 
 test("hourly work: totals of the day in Kyiv, old data, silent panels", async () => {
