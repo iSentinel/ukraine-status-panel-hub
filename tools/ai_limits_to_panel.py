@@ -215,7 +215,8 @@ def read_limits(options, words):
         name, read = SERVICES[service]
         try:
             items += read(options, words)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError,
+                OverflowError) as error:
             logger.warning("No limits from {}: {}", service, error)
             failed.append(service)
             items.append(limit_item(name, None, None, None, options, words))
@@ -232,11 +233,19 @@ def encode(data):
     return body
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuses to go on to another address: the values would be lost there."""
+
+    def redirect_request(self, *_):
+        """Without a new request the answer counts as an error."""
+        return None
+
+
 def send(panel, body, password=""):
     """Post the text to the panel; raises an exception when it is refused."""
     url = panel.rstrip("/") + "/api/widgets"
     # The panel is in the home network: never go through a proxy.
-    handlers = [urllib.request.ProxyHandler({})]
+    handlers = [urllib.request.ProxyHandler({}), NoRedirect]
     if password:
         keys = urllib.request.HTTPPasswordMgrWithDefaultRealm()
         keys.add_password(None, url, "admin", password)

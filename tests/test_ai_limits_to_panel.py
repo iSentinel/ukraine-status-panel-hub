@@ -136,6 +136,17 @@ class AiTests(unittest.TestCase):
         self.install("claude", CLAUDE)
         self.assertEqual(self.values("claude", "codex")[2:], [("Codex", None, None)])
 
+    def test_impossible_numbers_of_one_service(self):
+        """The other service is still shown."""
+        self.install("claude", CLAUDE)
+        for limit in ({"usedPercent": float("inf")}, {"usedPercent": float("nan")},
+                      {"usedPercent": 1, "resetsAt": 1e300}):
+            with self.subTest(limit):
+                self.install("codex", codex_says(limit))
+                code, shown, _ = self.run_tool("codex", "claude", "--layout", "rows")
+                self.assertEqual((code, [item["v"] for item in shown["items"]]),
+                                 (0, [None, 72, 15]))
+
     def test_no_service_answers(self):
         """Nothing is shown, so the panel keeps the last values as old ones."""
         failures = {"without a subscription": claude_says(None),
@@ -205,7 +216,18 @@ class PanelTests(unittest.TestCase):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 seen.append((self.path, json.loads(body)))
-                self.send_response(status)
+                self.answer(status)
+
+            def do_GET(self):
+                """What a followed redirect would ask for."""
+                seen.append((self.path, None))
+                self.answer(200)
+
+            def answer(self, code):
+                """An empty answer; a redirect names another page."""
+                self.send_response(code)
+                if code in (301, 302, 303, 307, 308):
+                    self.send_header("Location", "/other")
                 self.end_headers()
 
             def log_message(self, *_):
@@ -230,6 +252,12 @@ class PanelTests(unittest.TestCase):
 
     def test_panel_refuses(self):
         self.assertEqual(self.send_to(409)[0], 1)
+
+    def test_redirect_is_not_a_success(self):
+        for status in (301, 302, 303, 307, 308):
+            with self.subTest(status):
+                code, seen = self.send_to(status)
+                self.assertEqual((code, [path for path, _ in seen]), (1, ["/api/widgets"]))
 
     def test_text_that_is_too_long_is_not_sent(self):
         with self.assertRaises(ValueError):
