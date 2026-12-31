@@ -34,6 +34,7 @@ type model struct {
 	slow     float64        // how much longer every turn takes on this panel
 	alert    string
 	silent   bool // it does not answer
+	secret   bool // its settings have a password inside
 	booted   time.Time
 
 	shown   int // place in the list of its screens
@@ -64,6 +65,13 @@ func (m *model) screen() string {
 	m.shown += passed
 	all := m.screens()
 	return all[m.shown%len(all)]
+}
+
+// with does something with a panel while the Hub works too.
+func (m *model) with(do func()) {
+	m.Lock()
+	defer m.Unlock()
+	do()
 }
 
 // home is a number of panels by name. It fails the test when a panel gets a
@@ -107,6 +115,9 @@ func (h *home) Settings(_ context.Context, target config.Panel) (export []byte, 
 	err = h.use(target, func(m *model) error {
 		all := exported(h.t)
 		all["clock"], all["hostname"] = m.settings, target.Name
+		if m.secret {
+			all["auth"].(map[string]any)["pass"] = "1234"
+		}
 		export, err = json.Marshal(all)
 		return err
 	})
@@ -265,12 +276,8 @@ func TestOneBadPanelDoesNotStopTheOthers(t *testing.T) {
 		if got := entries[5].Together.Reason; entries[5].State != Offline || got != waitingForMain {
 			t.Errorf("the silent panel: %s, %q", entries[5].State, got)
 		}
-		at.panels["Pro"].Lock()
-		at.panels["Pro"].silent = false
-		at.panels["Pro"].Unlock()
-		at.panels["SDC2"].Lock()
-		at.panels["SDC2"].alert = "clear"
-		at.panels["SDC2"].Unlock()
+		at.panels["Pro"].with(func() { at.panels["Pro"].silent = false })
+		at.panels["SDC2"].with(func() { at.panels["SDC2"].alert = "clear" })
 		pass(6 * time.Minute)
 		if got := at.together(append(wanted.Others, wanted.Main)); got < 540 {
 			t.Errorf("all are back, one screen only in %d of 600 seconds", got)
@@ -292,6 +299,39 @@ func TestAlertOnTheMainPanelStopsTheWork(t *testing.T) {
 	})
 }
 
+func TestOldSettingsOfTheMainPanelAreNotSent(t *testing.T) {
+	for name, spoil := range map[string]func(main *model, isBad bool){
+		"alert": func(main *model, isBad bool) {
+			main.alert = map[bool]string{true: "active", false: "clear"}[isBad]
+		},
+		"alert not known": func(main *model, isBad bool) {
+			main.alert = map[bool]string{true: "unknown", false: "clear"}[isBad]
+		},
+		"no answer":         func(main *model, isBad bool) { main.silent = isBad },
+		"settings rejected": func(main *model, isBad bool) { main.secret = isBad },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				at, list, wanted := sevenPanels(t)
+				startGroup(t, at, list, wanted)
+				pass(10 * time.Minute) // the Hub knows the settings now
+				main, other := at.panels[wanted.Main], at.panels["Pro"]
+				other.with(func() { other.settings["miniRotateSec"] = float64(99) })
+				main.with(func() { spoil(main, true) })
+				pass(3 * time.Hour) // the other panel is compared every hour
+				if other.changes != 1 || other.settings["miniRotateSec"] != float64(99) {
+					t.Errorf("the panel got old settings, %d changes", other.changes)
+				}
+				main.with(func() { spoil(main, false) })
+				pass(10 * time.Minute)
+				if other.changes != 2 || other.settings["miniRotateSec"] != float64(15) {
+					t.Errorf("no settings after the main panel is back, %d changes", other.changes)
+				}
+			})
+		})
+	}
+}
+
 func TestScreenThatOneModelDoesNotHave(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		at, list, wanted := sevenPanels(t)
@@ -311,9 +351,7 @@ func TestScreenThatOneModelDoesNotHave(t *testing.T) {
 		}
 		// The owner turns that screen off on the main panel: the note goes away.
 		main := at.panels[wanted.Main]
-		main.Lock()
-		main.settings["miniScreens"] = float64(1 + 2)
-		main.Unlock()
+		main.with(func() { main.settings["miniScreens"] = float64(1 + 2) })
 		pass(12 * time.Minute)
 		if entries, _ = f.Snapshot(time.Now()); entries[3].Together.Absent != nil {
 			t.Error("the note about the screen is still there")
@@ -332,9 +370,7 @@ func TestChangesComeFromTheMainPanelOnly(t *testing.T) {
 		startGroup(t, at, list, wanted)
 		pass(10 * time.Minute)
 		set := func(name string, value float64) {
-			at.panels[name].Lock()
-			defer at.panels[name].Unlock()
-			at.panels[name].settings["miniRotateSec"] = value
+			at.panels[name].with(func() { at.panels[name].settings["miniRotateSec"] = value })
 		}
 		set("Pro", 99) // changed on the page of the other panel
 		pass(62 * time.Minute)

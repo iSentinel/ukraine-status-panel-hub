@@ -36,6 +36,7 @@ type group struct {
 	screens  bool  // whether all show the same screen
 
 	settings together.Settings // of the main panel, or nothing yet
+	isUsable bool              // whether the last request for them went well
 	nextMain time.Time         // when they are read again
 	others   map[int]*follower
 
@@ -104,22 +105,27 @@ func (f *Fleet) calm(index int) (panel.Status, bool) {
 }
 
 // shareSettings gives the settings of the main panel to the others. It is the
-// last step of the loop.
+// last step of the loop. While the main panel has an alert, does not answer or
+// gives no good settings, the others get nothing, also not what it had before.
 func (f *Fleet) shareSettings(ctx context.Context, g *group) {
 	if !g.isShared {
 		return
 	}
 	main, now := g.members[0], time.Now()
-	if _, isCalm := f.calm(main); isCalm && !now.Before(g.nextMain) {
+	if _, isCalm := f.calm(main); !isCalm {
+		return
+	}
+	if !now.Before(g.nextMain) {
 		g.nextMain = now.Add(readMain)
 		settings, err := f.commonSettings(ctx, main)
 		f.setTogether(main, err, nil)
+		g.isUsable = err == nil
 		if err == nil && !settings.Same(g.settings) {
 			g.settings = settings
 			f.forget(g)
 		}
 	}
-	if g.settings == nil {
+	if !g.isUsable {
 		return
 	}
 	for _, index := range g.members[1:] {
