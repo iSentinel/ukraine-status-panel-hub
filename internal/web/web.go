@@ -16,11 +16,13 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
 
@@ -48,6 +50,11 @@ type Calendars interface {
 	Snapshot(now time.Time) []calendar.Calendar
 }
 
+// History is the source of the graphs. history.Store is the real one.
+type History interface {
+	Read(panel string, days int, now time.Time) ([]history.Point, int64)
+}
+
 // Options are the settings of the web part.
 type Options struct {
 	Version  string
@@ -68,7 +75,7 @@ type answer struct {
 
 // Handler returns the whole web part. The password protects the page (any
 // login name), the key protects the address for values.
-func Handler(source Fleet, board Board, calendars Calendars, options Options) http.Handler {
+func Handler(source Fleet, board Board, calendars Calendars, past History, options Options) http.Handler {
 	static, err := fs.Sub(files, "static")
 	if err != nil {
 		panic(err) // the folder is a part of the program
@@ -78,16 +85,34 @@ func Handler(source Fleet, board Board, calendars Calendars, options Options) ht
 	mux.HandleFunc("GET /api/panels", func(w http.ResponseWriter, _ *http.Request) {
 		now := time.Now()
 		panels, events := source.Snapshot(now)
-		w.Header().Set("Content-Type", "application/json")
-		reply := answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now)}
-		if err := json.NewEncoder(w).Encode(reply); err != nil {
-			slog.Debug("the reply was not sent", "error", err)
-		}
+		send(w, answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now)})
 	})
+	mux.HandleFunc("GET /api/history", graphs(past))
 	all := http.NewServeMux()
 	all.Handle("/", guard(mux, options.Password))
 	all.Handle("POST /api/values/{name}", receive(board, options))
 	return withHeaders(all)
+}
+
+// send writes a reply as JSON.
+func send(w http.ResponseWriter, reply any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(reply); err != nil {
+		slog.Debug("the reply was not sent", "error", err)
+	}
+}
+
+// graphs answers /api/history?panel=NAME&days=1, for 1 to 30 days.
+func graphs(past History) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		days, err := strconv.Atoi(r.FormValue("days"))
+		if err != nil || days < 1 || days > 30 {
+			http.Error(w, `"days" must be 1 to 30.`, http.StatusBadRequest)
+			return
+		}
+		points, step := past.Read(r.FormValue("panel"), days, time.Now())
+		send(w, map[string]any{"step": step, "points": points})
+	}
 }
 
 // receive takes values from a program: the same text as for /api/widgets of

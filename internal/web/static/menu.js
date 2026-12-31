@@ -10,6 +10,7 @@ const ICONS = {
   alert: 'M12 3l9 17H3zM12 10v4M12 17h0',
   values: 'M4 19V9M10 19V5M16 19v-7M22 19H2',
   calendars: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
+  history: 'M4 4v16h17M7 15l4-5 3 3 6-7',
   events: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2',
 };
 
@@ -34,7 +35,10 @@ function openPart() {
     if (link === chosen) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
+  // On a phone the menu is one line: keep the chosen part in sight.
+  chosen.scrollIntoView({ inline: 'center', block: 'nearest' });
   window.scrollTo(0, 0);
+  document.dispatchEvent(new Event('part'));
 }
 
 /** Uses the theme and remembers it in this browser; "auto" follows the device. */

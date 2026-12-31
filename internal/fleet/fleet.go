@@ -1,6 +1,5 @@
 // Package fleet keeps the last known state of every panel and a short list
-// of what happened to them. Everything is in memory: a restart of the Hub
-// starts with an empty list.
+// of what happened to them. A History can keep both over a restart of the Hub.
 package fleet
 
 import (
@@ -118,12 +117,20 @@ type Calendars interface {
 	List(panel string, now time.Time) string
 }
 
+// History keeps every request and every event. history.Store is the real one.
+type History interface {
+	Poll(name string, status *panel.Status, now time.Time) // nil: no good answer
+	Event(event Event)
+	Events() []Event // from before the start, the oldest first
+}
+
 // Fleet is the list of panels with their states.
 type Fleet struct {
 	panels    []config.Panel
 	client    Client
 	board     Board
 	calendars Calendars
+	history   History
 
 	mu      sync.RWMutex // guards the two lists below
 	entries []Entry
@@ -131,8 +138,9 @@ type Fleet struct {
 }
 
 // New makes the list. Nothing is asked before Run.
-func New(panels []config.Panel, client Client, board Board, calendars Calendars) *Fleet {
-	fleet := &Fleet{panels: panels, client: client, board: board, calendars: calendars}
+func New(panels []config.Panel, client Client, board Board, calendars Calendars, history History) *Fleet {
+	fleet := &Fleet{panels: panels, client: client, board: board, calendars: calendars,
+		history: history, events: limited(history.Events())}
 	for _, target := range panels {
 		fleet.entries = append(fleet.entries,
 			Entry{Name: target.Name, Host: target.Host, State: Waiting})
@@ -160,8 +168,10 @@ func (f *Fleet) watch(ctx context.Context, index int) {
 			return // the Hub stops: this is not a failure of the panel
 		}
 		if err != nil {
+			f.history.Poll(f.panels[index].Name, nil, time.Now())
 			f.failed(index, err, time.Now())
 		} else {
+			f.history.Poll(f.panels[index].Name, &status, time.Now())
 			f.answered(index, status, time.Now())
 			f.show(ctx, index)
 			f.sendEvents(ctx, index)
@@ -276,10 +286,17 @@ func (f *Fleet) failed(index int, err error, now time.Time) {
 // note adds an event. The caller holds the lock.
 func (f *Fleet) note(now time.Time, name string, kind EventKind, detail string) {
 	slog.Info("panel event", "panel", name, "event", kind, "detail", detail)
-	f.events = append(f.events, Event{now, name, kind, detail})
-	if len(f.events) > maxEvents {
-		f.events = append([]Event(nil), f.events[len(f.events)-maxEvents:]...)
+	event := Event{now, name, kind, detail}
+	f.history.Event(event)
+	f.events = limited(append(f.events, event))
+}
+
+// limited keeps the newest events.
+func limited(events []Event) []Event {
+	if len(events) <= maxEvents {
+		return events
 	}
+	return append([]Event(nil), events[len(events)-maxEvents:]...)
 }
 
 // Snapshot returns copies of the panels and of the events, the oldest first.

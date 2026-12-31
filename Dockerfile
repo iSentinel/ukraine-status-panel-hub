@@ -8,6 +8,7 @@ COPY cmd cmd
 COPY internal internal
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /usp-hub ./cmd/usp-hub
+RUN mkdir /data
 
 # Only the program, to copy it out: docker build --target binary --output dist .
 FROM scratch AS binary
@@ -15,5 +16,6 @@ COPY --from=build /usp-hub /
 
 FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /usp-hub /usp-hub
+COPY --from=build --chown=nonroot:nonroot /data /data
 EXPOSE 8080
-ENTRYPOINT ["/usp-hub", "-panels", "/config/panels.json"]
+ENTRYPOINT ["/usp-hub", "-panels", "/config/panels.json", "-data", "/data"]

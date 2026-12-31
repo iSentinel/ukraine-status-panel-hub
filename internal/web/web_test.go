@@ -11,6 +11,7 @@ import (
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
 
@@ -33,7 +34,7 @@ func ask(password, method, path string, change func(*http.Request)) *httptest.Re
 	recorder := httptest.NewRecorder()
 	board := values.NewBoard([]string{"ups", "limits"}, nil)
 	options := Options{"1.2.3", password, testKey, map[string]bool{"limits": true}}
-	Handler(fixed{}, board, calendar.NewBoard(nil, time.UTC), options).ServeHTTP(recorder, request)
+	Handler(fixed{}, board, calendar.NewBoard(nil, time.UTC), past{}, options).ServeHTTP(recorder, request)
 	return recorder
 }
 
@@ -96,6 +97,28 @@ func TestSendValues(t *testing.T) {
 	}
 	if code := ask("", "GET", "/api/values/limits", nil).Code; code != 404 && code != 405 {
 		t.Errorf("reading the address: HTTP %d", code)
+	}
+}
+
+// past is a history with one point.
+type past struct{}
+
+func (past) Read(string, int, time.Time) ([]history.Point, int64) {
+	return []history.Point{{Time: 1, Asked: 5}}, 300
+}
+
+func TestHistory(t *testing.T) {
+	for query, want := range map[string]int{"days=1&panel=a": 200, "days=30": 200, "days=31": 400, "days=0": 400, "": 400} {
+		reply := ask("", "GET", "/api/history?"+query, nil)
+		if reply.Code != want {
+			t.Errorf("%q: HTTP %d", query, reply.Code)
+		}
+		if want == 200 && strings.TrimSpace(reply.Body.String()) != `{"points":[{"t":1,"n":5}],"step":300}` {
+			t.Errorf("%q: %s", query, reply.Body)
+		}
+	}
+	if code := ask("secret", "GET", "/api/history?days=1", nil).Code; code != 401 {
+		t.Errorf("without the password: HTTP %d", code)
 	}
 }
 
