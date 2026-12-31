@@ -12,9 +12,11 @@ services:
     environment:
       USP_PANEL_PASSWORD: ${USP_PANEL_PASSWORD:-}
       USP_HUB_PASSWORD: ${USP_HUB_PASSWORD:-}
-      # Only for sources of values, see docs/VALUES.md.
+      # Only for sources of values and calendars: docs/VALUES.md, docs/CALENDARS.md.
       PROXMOX_TOKEN: ${PROXMOX_TOKEN:-}
       USP_HUB_VALUES_KEY: ${USP_HUB_VALUES_KEY:-}
+      # One line for every calendar, with its name at the end.
+      # USP_HUB_CALENDAR_FAMILY: ${USP_HUB_CALENDAR_FAMILY}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

@@ -9,6 +9,7 @@ const ICONS = {
   panels: 'M3 4h18v12H3zM8 20h8',
   alert: 'M12 3l9 17H3zM12 10v4M12 17h0',
   values: 'M4 19V9M10 19V5M16 19v-7M22 19H2',
+  calendars: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   events: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2',
 };
 

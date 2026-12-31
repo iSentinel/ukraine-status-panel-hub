@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
@@ -42,6 +43,11 @@ type Board interface {
 	Put(name string, screen values.Screen, now time.Time) error
 }
 
+// Calendars is the source of the calendars. calendar.Board is the real one.
+type Calendars interface {
+	Snapshot(now time.Time) []calendar.Calendar
+}
+
 // Options are the settings of the web part.
 type Options struct {
 	Version  string
@@ -52,16 +58,17 @@ type Options struct {
 
 // answer is the reply of /api/panels.
 type answer struct {
-	Version string          `json:"version"` // of the Hub
-	Now     time.Time       `json:"now"`     // the clock of the Hub
-	Panels  []fleet.Entry   `json:"panels"`
-	Events  []fleet.Event   `json:"events"` // the oldest first
-	Sources []values.Source `json:"sources"`
+	Version   string              `json:"version"` // of the Hub
+	Now       time.Time           `json:"now"`     // the clock of the Hub
+	Panels    []fleet.Entry       `json:"panels"`
+	Events    []fleet.Event       `json:"events"` // the oldest first
+	Sources   []values.Source     `json:"sources"`
+	Calendars []calendar.Calendar `json:"calendars"`
 }
 
 // Handler returns the whole web part. The password protects the page (any
 // login name), the key protects the address for values.
-func Handler(source Fleet, board Board, options Options) http.Handler {
+func Handler(source Fleet, board Board, calendars Calendars, options Options) http.Handler {
 	static, err := fs.Sub(files, "static")
 	if err != nil {
 		panic(err) // the folder is a part of the program
@@ -72,7 +79,7 @@ func Handler(source Fleet, board Board, options Options) http.Handler {
 		now := time.Now()
 		panels, events := source.Snapshot(now)
 		w.Header().Set("Content-Type", "application/json")
-		reply := answer{options.Version, now, panels, events, board.Snapshot(now)}
+		reply := answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now)}
 		if err := json.NewEncoder(w).Encode(reply); err != nil {
 			slog.Debug("the reply was not sent", "error", err)
 		}

@@ -104,12 +104,8 @@ func (s *Source) checkTitle() error {
 
 // checkShow makes sure that "show" names only panels and sources of the file.
 func checkShow(file *File) error {
-	known := map[string]bool{}
-	for _, panel := range file.Panels {
-		known[panel.Name] = true
-	}
 	for panel, sources := range file.Show {
-		if !known[panel] {
+		if !file.hasPanel(panel) {
 			return fmt.Errorf(`"show": there is no panel %q`, panel)
 		}
 		for _, name := range sources {

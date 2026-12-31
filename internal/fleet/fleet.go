@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +27,9 @@ const (
 	maxEvents = 200
 	// restartSlack is how far the clock of a panel may be off, in seconds.
 	restartSlack = 60
+	// renewEvents is how often the same list of events is sent again: a panel
+	// drops its list after a day, or earlier when alerts need the memory.
+	renewEvents = time.Hour
 )
 
 // State says whether a panel can be read.
@@ -62,11 +66,21 @@ type Entry struct {
 	Name   string        `json:"name"`
 	Host   string        `json:"host"`
 	State  State         `json:"state"`
-	Reason string        `json:"reason"` // why the last request failed, or ""
-	Seen   *time.Time    `json:"seen"`   // the last good answer, or nothing
-	Status *panel.Status `json:"status"` // from the last good answer, or nothing
-	Shown  *Shown        `json:"shown"`  // the last values sent to it, or nothing
+	Reason string        `json:"reason"`   // why the last request failed, or ""
+	Seen   *time.Time    `json:"seen"`     // the last good answer, or nothing
+	Status *panel.Status `json:"status"`   // from the last good answer, or nothing
+	Shown  *Shown        `json:"shown"`    // the last values sent to it, or nothing
+	Events *Events       `json:"calendar"` // the last list of events sent, or nothing
 	misses int           // failed requests in a row
+}
+
+// Events says what became of the last list of calendar events for a panel.
+type Events struct {
+	Count  int    `json:"count"`
+	Reason string `json:"reason"` // why the panel did not take it, or ""
+
+	list string
+	at   time.Time
 }
 
 // Shown says which values a panel took from the Hub last. It is no proof of
@@ -90,6 +104,7 @@ const (
 type Client interface {
 	Read(ctx context.Context, target config.Panel) (panel.Status, error)
 	Show(ctx context.Context, target config.Panel, body []byte) error
+	SendEvents(ctx context.Context, target config.Panel, list string) error
 }
 
 // Board says what a panel shows now. values.Board is the real one.
@@ -97,11 +112,18 @@ type Board interface {
 	Next(panel string, now time.Time) values.Turn
 }
 
+// Calendars makes the list of events for a panel; it is empty when there is
+// nothing to send. calendar.Board is the real one.
+type Calendars interface {
+	List(panel string, now time.Time) string
+}
+
 // Fleet is the list of panels with their states.
 type Fleet struct {
-	panels []config.Panel
-	client Client
-	board  Board
+	panels    []config.Panel
+	client    Client
+	board     Board
+	calendars Calendars
 
 	mu      sync.RWMutex // guards the two lists below
 	entries []Entry
@@ -109,8 +131,8 @@ type Fleet struct {
 }
 
 // New makes the list. Nothing is asked before Run.
-func New(panels []config.Panel, client Client, board Board) *Fleet {
-	fleet := &Fleet{panels: panels, client: client, board: board}
+func New(panels []config.Panel, client Client, board Board, calendars Calendars) *Fleet {
+	fleet := &Fleet{panels: panels, client: client, board: board, calendars: calendars}
 	for _, target := range panels {
 		fleet.entries = append(fleet.entries,
 			Entry{Name: target.Name, Host: target.Host, State: Waiting})
@@ -142,6 +164,7 @@ func (f *Fleet) watch(ctx context.Context, index int) {
 		} else {
 			f.answered(index, status, time.Now())
 			f.show(ctx, index)
+			f.sendEvents(ctx, index)
 		}
 		select {
 		case <-ctx.Done():
@@ -171,6 +194,39 @@ func (f *Fleet) show(ctx context.Context, index int) {
 	f.entries[index].Shown = shown
 }
 
+// sendEvents gives a panel its list of events when the list has changed or
+// is due again. It is the last step of the loop, see show.
+func (f *Fleet) sendEvents(ctx context.Context, index int) {
+	target, now := f.panels[index], time.Now()
+	list := f.calendars.List(target.Name, now)
+	f.mu.RLock()
+	last := f.entries[index].Events
+	f.mu.RUnlock()
+	if list == "" || last != nil && last.list == list && now.Sub(last.at) < last.wait() {
+		return
+	}
+	sent := &Events{list: list, at: now}
+	if text := strings.TrimSpace(list); text != "" {
+		sent.Count = strings.Count(text, "\n") + 1
+	}
+	if err := f.client.SendEvents(ctx, target, list); err != nil {
+		sent.Reason = reasonOf(err)
+		slog.Debug("events not taken", "panel", target.Name, "error", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.entries[index].Events = sent
+}
+
+// wait is the time before the same list is sent again. A panel that was busy
+// or did not answer gets it a minute later, one that refuses it does not.
+func (e *Events) wait() time.Duration {
+	if e.Reason == "busy" || e.Reason == "no-answer" {
+		return 0
+	}
+	return renewEvents
+}
+
 // answered stores a good answer and notes what has changed since the last one.
 func (f *Fleet) answered(index int, status panel.Status, now time.Time) {
 	f.mu.Lock()
@@ -182,7 +238,7 @@ func (f *Fleet) answered(index int, status panel.Status, now time.Time) {
 	if old := entry.Status; old != nil {
 		if hasRestarted(*old, status, now.Sub(*entry.Seen)) {
 			f.note(now, entry.Name, Restarted, status.Restart)
-			entry.Shown = nil // a panel keeps no values over a restart
+			entry.Shown, entry.Events = nil, nil // a panel keeps neither over a restart
 		}
 		if old.Version != status.Version || old.Build != status.Build {
 			f.note(now, entry.Name, NewFirmware, status.Version)

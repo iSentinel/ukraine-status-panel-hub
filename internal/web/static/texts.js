@@ -4,6 +4,8 @@
 'use strict';
 const TEXTS = {
   uk: {
+    calendarsTab: 'Календарі', nextDays: 'Подій у найближчі 30 днів',
+    eventCount: (n) => (n ? String(n) : 'немає подій'), eventsReasons: { refused: 'у прошивці кубика немає подій з календаря' },
     stateTab: 'Стан', panelsTitle: 'Кубики', valuesTab: 'Значення', eventsTab: 'Події', details: 'Докладно', lastEvent: 'Остання подія',
     freshOf: (n, all) => `Свіжих ${n} з ${all}`,
     theme: 'Тема сторінки', themeAuto: 'Як на пристрої', themeLight: 'Світла тема', themeDark: 'Темна тема',
@@ -47,6 +49,8 @@ const TEXTS = {
     lost: 'Hub не відповідає. Дані на сторінці можуть бути застарілими.',
   },
   en: {
+    calendarsTab: 'Calendars', nextDays: 'Events in the next 30 days',
+    eventCount: (n) => (n ? String(n) : 'no events'), eventsReasons: { refused: 'the firmware of the panel has no calendar events' },
     stateTab: 'Status', panelsTitle: 'Panels', valuesTab: 'Values', eventsTab: 'Events', details: 'Details', lastEvent: 'Last event',
     freshOf: (n, all) => `${n} of ${all} fresh`,
     theme: 'Page theme', themeAuto: 'As on this device', themeLight: 'Light theme', themeDark: 'Dark theme',
@@ -90,6 +94,8 @@ const TEXTS = {
     lost: 'The Hub does not answer. The page may show old data.',
   },
   ru: {
+    calendarsTab: 'Календари', nextDays: 'Событий в ближайшие 30 дней',
+    eventCount: (n) => (n ? String(n) : 'нет событий'), eventsReasons: { refused: 'в прошивке кубика нет событий из календаря' },
     stateTab: 'Состояние', panelsTitle: 'Кубики', valuesTab: 'Значения', eventsTab: 'События', details: 'Подробно', lastEvent: 'Последнее событие',
     freshOf: (n, all) => `Свежих ${n} из ${all}`,
     theme: 'Тема страницы', themeAuto: 'Как на устройстве', themeLight: 'Светлая тема', themeDark: 'Тёмная тема',

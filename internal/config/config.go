@@ -41,6 +41,9 @@ type File struct {
 	Language string              `json:"language"` // of the values on the panels
 	Sources  map[string]Source   `json:"sources"`
 	Show     map[string][]string `json:"show"` // panel name: its sources
+
+	Timezone  string              `json:"timezone"` // of the panels
+	Calendars map[string]Calendar `json:"calendars"`
 }
 
 // Load reads the file and checks everything in it.
@@ -82,7 +85,10 @@ func parse(raw []byte) (*File, error) {
 	if err := checkAll(file.Panels); err != nil {
 		return nil, err
 	}
-	return &file, checkSources(&file)
+	if err := checkSources(&file); err != nil {
+		return nil, err
+	}
+	return &file, checkCalendars(&file)
 }
 
 // checkAll checks the panels one by one and fills in the usual login name.

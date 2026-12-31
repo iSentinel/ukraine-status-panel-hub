@@ -5,7 +5,8 @@
 The Hub is one small program for a computer that is always on at home. It asks
 every panel for its state once a minute and shows all of them on one page. If
 you wish, it also shows values of a UPS, a Proxmox server or your own programs
-on the panels: [VALUES.md](VALUES.md). It changes no settings of the panels,
+on the panels: [VALUES.md](VALUES.md), and events of your calendars:
+[CALENDARS.md](CALENDARS.md). It changes no settings of the panels,
 and they work the same when it is off.
 
 There are no ready files yet: the commands below build the program from this
@@ -91,7 +92,7 @@ When there are passwords, write the two variables into
 - Without a password the page opens only by an IP address or a home network
   name (`hub`, `hub.local`, `hub.lan`).
 - The Hub sends nothing outside the home network, unless you yourself name a
-  source of values with an address outside it.
+  source of values or a calendar with an address outside it.
 
 ## Remove
 

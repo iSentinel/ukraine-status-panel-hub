@@ -36,6 +36,19 @@ func TestSourcesNeedTheirKeys(t *testing.T) {
 	}
 }
 
+func TestCalendarNeedsItsLink(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panels.json")
+	list := `{"panels":[{"name":"a","host":"b"}],"calendars":{"home":{"panels":["a"]}}}`
+	if err := os.WriteFile(path, []byte(list), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("USP_HUB_CALENDAR_HOME", "http://a/secret")
+	err := run(context.Background(), options{panels: path})
+	if err == nil || !strings.Contains(err.Error(), "USP_HUB_CALENDAR_HOME") || strings.Contains(err.Error(), "secret") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestMissingList(t *testing.T) {
 	err := run(context.Background(), options{panels: "no-such-file.json"})
 	if err == nil || !strings.Contains(err.Error(), "no-such-file.json") {

@@ -2,8 +2,9 @@
 //
 // The Hub runs on a computer at home, asks every panel for its state once a
 // minute and shows the answers on a web page. When its file says so, it also
-// reads a UPS or a Proxmox server and shows their values on the panels. The
-// panels work the same without it.
+// reads a UPS or a Proxmox server and shows their values on the panels, and
+// sends them the next events of your calendars. The panels work the same
+// without it.
 package main
 
 import (
@@ -19,7 +20,9 @@ import (
 	"slices"
 	"syscall"
 	"time"
+	_ "time/tzdata" // time zones for systems without them, such as routers
 
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
@@ -34,7 +37,8 @@ var version = "dev"
 const help = `USP Hub shows the state of all your USP Mini panels on one page.
 
 It asks every panel once a minute. It can also show values of a UPS, of a
-Proxmox server or of your own programs on the panels. It changes no settings.
+Proxmox server or of your own programs on the panels and send them the next
+events of your calendars. It changes no settings.
 
 Usage:
   usp-hub [options]
@@ -54,6 +58,7 @@ Passwords are read from the environment, never from the file:
   PROXMOX_TOKEN       user@realm!name=secret, for a source of the type proxmox
   USP_HUB_VALUES_KEY  the key for programs that send values to the Hub, at
                       least 16 characters; for sources of the type values
+  USP_HUB_CALENDAR_NAME  the secret link of the calendar "name" (ICS)
 
 More: docs/INSTALL_EN.md
 `
@@ -116,6 +121,27 @@ func startSources(ctx context.Context, file *config.File, o options) (*values.Bo
 	return board, senders, nil
 }
 
+// startCalendars makes the board with all calendars of the file and starts to
+// read them. Their links come from the environment.
+func startCalendars(ctx context.Context, file *config.File) (*calendar.Board, error) {
+	zone, err := time.LoadLocation(file.Timezone)
+	if err != nil {
+		return nil, err
+	}
+	links := map[string]string{}
+	for name := range file.Calendars {
+		variable := config.LinkVariable(name)
+		if links[name], err = calendar.CheckLink(os.Getenv(variable)); err != nil {
+			return nil, fmt.Errorf("calendar %q, the variable %s: %w", name, variable, err)
+		}
+	}
+	board := calendar.NewBoard(file.Calendars, zone)
+	for name, link := range links {
+		go calendar.Watch(ctx, name, link, board)
+	}
+	return board, nil
+}
+
 // run starts the Hub and returns when it is told to stop.
 func run(ctx context.Context, o options) error {
 	// Panels with a password must not become readable to everyone at home.
@@ -132,10 +158,14 @@ func run(ctx context.Context, o options) error {
 	if err != nil {
 		return err
 	}
-	all := fleet.New(file.Panels, panel.NewClient(o.panelPassword), board)
+	calendars, err := startCalendars(ctx, file)
+	if err != nil {
+		return err
+	}
+	all := fleet.New(file.Panels, panel.NewClient(o.panelPassword), board, calendars)
 	server := &http.Server{
 		Addr:              o.listen,
-		Handler:           web.Handler(all, board, web.Options{Version: version, Password: o.hubPassword, Key: o.valuesKey, Senders: senders}),
+		Handler:           web.Handler(all, board, calendars, web.Options{Version: version, Password: o.hubPassword, Key: o.valuesKey, Senders: senders}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
@@ -143,16 +173,19 @@ func run(ctx context.Context, o options) error {
 		MaxHeaderBytes:    16 * 1024,
 	}
 	go all.Run(ctx)
-	context.AfterFunc(ctx, func() {
-		limit, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_ = server.Shutdown(limit)
-	})
+	context.AfterFunc(ctx, func() { shutdown(server) })
 	slog.Info("USP Hub started", "version", version, "panels", len(file.Panels), "sources", len(file.Sources), "listen", o.listen)
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
+}
+
+// shutdown lets the requests that are being answered come to their end.
+func shutdown(server *http.Server) {
+	limit, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = server.Shutdown(limit)
 }
 
 func main() {

@@ -43,7 +43,7 @@ nav a[aria-current] svg, .tile svg { color: var(--acc); }
 
 main { min-width: 0; max-width: 1100px; padding: 16px; }
 .cards { display: grid; gap: 14px; margin-bottom: 14px; }
-#panels, #sources { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+#panels, #sources, #calendarCards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 #tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); margin-bottom: 20px; }
 .card, .tile { background: var(--card); border: 1px solid var(--bd); border-radius: 14px; padding: 16px; }
 .tile { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--mut); text-decoration: none; }
