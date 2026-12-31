@@ -109,11 +109,11 @@ func TestFirmwareChange(t *testing.T) {
 
 func TestEventsAreLimited(t *testing.T) {
 	f := one()
-	for i := range maxEvents + 50 {
+	for i := range MaxEvents + 50 {
 		f.note(start, "Kitchen", Restarted, fmt.Sprint(i))
 	}
 	_, events := f.Snapshot(start)
-	if len(events) != maxEvents || events[0].Detail != "50" {
+	if len(events) != MaxEvents || events[0].Detail != "50" {
 		t.Errorf("%d events, the first is %q", len(events), events[0].Detail)
 	}
 }

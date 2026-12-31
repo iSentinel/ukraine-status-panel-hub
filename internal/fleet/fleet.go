@@ -22,8 +22,8 @@ const (
 	// missesToOffline is how many requests in a row must fail before a panel
 	// counts as not answering: one lost request is normal on Wi-Fi.
 	missesToOffline = 2
-	// maxEvents limits the list of events; the oldest ones are dropped.
-	maxEvents = 200
+	// MaxEvents limits the list of events; the oldest ones are dropped.
+	MaxEvents = 200
 	// restartSlack is how far the clock of a panel may be off, in seconds.
 	restartSlack = 60
 	// renewEvents is how often the same list of events is sent again: a panel
@@ -293,10 +293,10 @@ func (f *Fleet) note(now time.Time, name string, kind EventKind, detail string) 
 
 // limited keeps the newest events.
 func limited(events []Event) []Event {
-	if len(events) <= maxEvents {
+	if len(events) <= MaxEvents {
 		return events
 	}
-	return append([]Event(nil), events[len(events)-maxEvents:]...)
+	return append([]Event(nil), events[len(events)-MaxEvents:]...)
 }
 
 // Snapshot returns copies of the panels and of the events, the oldest first.

@@ -1,8 +1,10 @@
 package history
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -64,28 +66,77 @@ func TestLongTimesHaveLongPoints(t *testing.T) {
 	}
 }
 
-func TestHistoryOutlivesARestart(t *testing.T) {
-	folder := filepath.Join(t.TempDir(), "new")
-	store := open(t, folder, noon)
-	store.Poll("a", good(1, -1), noon)
-	store.Poll("a", nil, noon.Add(step))
-	store.Event(fleet.Event{Time: noon, Panel: "a", Kind: fleet.Restarted, Detail: "power"})
-	store.Close()
-	// A power failure in the middle of a line.
+// cutOff writes the beginning of a line without its end, as a power failure
+// or a full disk leaves it.
+func cutOff(t *testing.T, folder, text string) {
+	t.Helper()
 	file, err := os.OpenFile(filepath.Join(folder, "2026-12-31.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = file.WriteString(`{"p":"a","v":{"t":17`)
-	_ = file.Close()
-
-	store = open(t, folder, noon.Add(time.Hour))
-	points, _ := store.Read("a", 1, noon.Add(time.Hour))
-	if len(points) != 2 || *points[0].Signal != -1 || points[1].Failed != 1 {
-		t.Errorf("wrong points: %+v", points)
+	_, err = file.WriteString(text)
+	if err := errors.Join(err, file.Close()); err != nil {
+		t.Fatal(err)
 	}
-	if events := store.Events(); len(events) != 1 || events[0].Detail != "power" || !events[0].Time.Equal(noon) {
-		t.Errorf("wrong events: %+v", events)
+}
+
+// details joins the texts of the events.
+func details(events []fleet.Event) string {
+	text := ""
+	for _, event := range events {
+		text += event.Detail + " "
+	}
+	return text
+}
+
+func TestHistoryOutlivesARestart(t *testing.T) {
+	const whole = `{"e":{"time":"2026-12-31T12:30:00Z","panel":"a","kind":"restarted","detail":"whole"}}`
+	later := noon.Add(time.Hour)
+	for left, want := range map[string]string{
+		`{"p":"a","v":{"t":17`: "power new full ",
+		whole:                  "power whole new full ", // only its line end is missing
+	} {
+		folder := filepath.Join(t.TempDir(), "new")
+		store := open(t, folder, noon)
+		store.Poll("a", good(1, -1), noon)
+		store.Poll("a", nil, noon.Add(step))
+		store.Event(fleet.Event{Time: noon, Panel: "a", Kind: fleet.Restarted, Detail: "power"})
+		store.Close()
+
+		cutOff(t, folder, left)
+		store = open(t, folder, later)
+		store.Event(fleet.Event{Time: later, Panel: "a", Detail: "new"})
+		cutOff(t, folder, `{"e":`) // while the Hub runs
+		store.Event(fleet.Event{Time: later, Panel: "a", Detail: "full"})
+		store.Close()
+
+		store = open(t, folder, later)
+		points, _ := store.Read("a", 1, later)
+		if len(points) != 2 || *points[0].Signal != -1 || points[1].Failed != 1 {
+			t.Errorf("wrong points: %+v", points)
+		}
+		if got := details(store.Events()); got != want || !store.Events()[0].Time.Equal(noon) {
+			t.Errorf("after %s: the events are %q", left, got)
+		}
+	}
+}
+
+// TestManyEvents: a panel that comes and goes for days must not fill the memory.
+func TestManyEvents(t *testing.T) {
+	folder := t.TempDir()
+	store := open(t, folder, noon)
+	store.Event(fleet.Event{Time: noon.Add(-keep - time.Minute), Detail: "too old"})
+	store.Event(fleet.Event{Time: noon.Add(-keep), Detail: "old"})
+	if got := details(open(t, folder, noon).Events()); got != "old " {
+		t.Errorf("the events are %q", got)
+	}
+	for i := range 3 * fleet.MaxEvents {
+		store.Event(fleet.Event{Time: noon, Detail: strconv.Itoa(i)})
+	}
+	events := open(t, folder, noon).Events()
+	if len(events) != fleet.MaxEvents || cap(events) > 2*fleet.MaxEvents ||
+		events[0].Detail != strconv.Itoa(2*fleet.MaxEvents) {
+		t.Errorf("%d events in room for %d, the first is %q", len(events), cap(events), events[0].Detail)
 	}
 }
 

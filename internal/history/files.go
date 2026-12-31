@@ -82,7 +82,10 @@ func (s *Store) read(name string, oldest time.Time) error {
 		if next.Point != nil && next.Point.Time >= oldest.Unix() {
 			s.points[next.Panel] = append(s.points[next.Panel], *next.Point)
 		}
-		if next.Event != nil {
+		if next.Event != nil && !next.Event.Time.Before(oldest) {
+			if len(s.events) == fleet.MaxEvents { // the page shows no more than these
+				s.events = slices.Delete(s.events, 0, 1)
+			}
 			s.events = append(s.events, *next.Event)
 		}
 	}
@@ -120,18 +123,34 @@ func (s *Store) write(next line, now time.Time) {
 	}
 }
 
-// appendLine writes one line at the end of a file.
+// appendLine writes one line at the end of a file. After a line that was cut
+// off it begins a new one, or both would be lost.
 func (s *Store) appendLine(next line, name string) error {
 	text, err := json.Marshal(next)
 	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(filepath.Join(s.folder, name), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+	file, err := os.OpenFile(filepath.Join(s.folder, name), os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o640)
 	if err != nil {
 		return err
 	}
+	if !endsWithLine(file) {
+		text = append([]byte{'\n'}, text...)
+	}
 	_, err = file.Write(append(text, '\n'))
 	return errors.Join(err, file.Close())
+}
+
+// endsWithLine says whether the last line of a file has its line end. An
+// empty file needs none.
+func endsWithLine(file *os.File) bool {
+	info, err := file.Stat()
+	if err != nil || info.Size() == 0 {
+		return err == nil
+	}
+	last := make([]byte, 1)
+	_, err = file.ReadAt(last, info.Size()-1)
+	return err == nil && last[0] == '\n'
 }
 
 // deleteOld removes the files of days that are too old.
