@@ -5,3 +5,5 @@
 /dist/
 # Passwords for compose.yaml.
 /.env
+# Compiled Python files.
+__pycache__/

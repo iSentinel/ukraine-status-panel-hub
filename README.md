@@ -11,6 +11,8 @@ USP Hub is designed to offload resource-intensive network requests, parsing, cac
 
 **Status:** first version in development: one page with the state of all panels (online, version, memory, Wi-Fi, restarts). It needs no change of the firmware. No release yet, it is built from this repository: [installation](docs/INSTALL_EN.md).
 
+**Usable now without the server:** a script that shows how much of your Claude and ChatGPT (Codex) limits is left on USP Mini ([docs/AI_LIMITS.md](docs/AI_LIMITS.md)).
+
 ## Planned features
 
 | Area | Scope |
