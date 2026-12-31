@@ -135,11 +135,43 @@ func TestNotACalendar(t *testing.T) {
 	}
 }
 
-// TestWrongEnds: a broken file must not stop the Hub.
+// TestWrongEnds: a broken file is an error and does not stop the Hub.
 func TestWrongEnds(t *testing.T) {
-	text := "BEGIN:VCALENDAR\nBEGIN:VEVENT\nEND:A\nEND:B\nEND:C\nSUMMARY:A\nEND:VEVENT\n:\n;\n"
-	if events, err := read(strings.NewReader(text), kyiv, tuesday); err != nil || len(events) != 0 {
-		t.Errorf("%v, %v", events, err)
+	const event = "BEGIN:VEVENT\nDTSTART:20270106T100000Z\nSUMMARY:A\n"
+	for name, text := range map[string]string{
+		"another end":            "END:VEVENT\n",
+		"wrong ends in an event": event + "END:A\nEND:B\nEND:C\nEND:VEVENT\n:\n;\n",
+		"event not closed":       event + "END:VCALENDAR\n",
+		"event in an event":      event + event + "END:VEVENT\nEND:VEVENT\nEND:VCALENDAR\n",
+		"one end too many":       "END:VCALENDAR\nEND:VCALENDAR\n",
+		"event outside":          "END:VCALENDAR\n" + event + "END:VEVENT\n",
+	} {
+		if events, err := read(strings.NewReader("BEGIN:VCALENDAR\n"+text), kyiv, tuesday); err == nil {
+			t.Errorf("%s: taken as a calendar with %d events", name, len(events))
+		}
+	}
+}
+
+// TestBrokenRefresh: only a whole calendar without events removes the events
+// of a panel, a broken one does not.
+func TestBrokenRefresh(t *testing.T) {
+	board := NewBoard(map[string]config.Calendar{"home": {Panels: []string{"Kitchen"}, Remind: new(30)}}, kyiv)
+	for _, step := range []struct {
+		name, ics, want string
+		isError         bool
+	}{
+		{"an event", file("DTSTART:20270106T100000Z\nSUMMARY:A"), "2027-01-06 12:00 n 30 A", false},
+		{"broken", "BEGIN:VCALENDAR\nEND:VEVENT\n", "2027-01-06 12:00 n 30 A", true},
+		{"no events", file(), noEvents, false},
+	} {
+		events, err := read(strings.NewReader(step.ics), kyiv, tuesday)
+		board.put("home", events, err, tuesday)
+		if got := board.List("Kitchen", tuesday); got != step.want {
+			t.Errorf("%s: the panel gets %q", step.name, got)
+		}
+		if shown := board.Snapshot(tuesday)[0].Error; (shown != "") != step.isError {
+			t.Errorf("%s: the page shows the error %q", step.name, shown)
+		}
 	}
 }
 

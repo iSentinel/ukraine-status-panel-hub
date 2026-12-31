@@ -46,6 +46,7 @@ type reader struct {
 	inside  []string // the parts of the file that are open now
 	current *entry   // the event that is being read
 	problem error    // why it is of no use
+	broken  bool     // the parts do not fit into each other
 }
 
 // parse reads the events of a calendar.
@@ -54,8 +55,10 @@ func parse(input io.Reader, zone *time.Location, keep func(entry) bool) ([]entry
 	if err := eachLine(input, r.line); err != nil {
 		return nil, err
 	}
-	if len(r.inside) > 0 {
-		return nil, errors.New("the calendar is cut off")
+	// An empty list would remove the events of the panels, so a file that is
+	// not whole must not pass for a calendar without events.
+	if r.broken || len(r.inside) > 0 {
+		return nil, errors.New("the calendar is broken or cut off")
 	}
 	return r.found, nil
 }
@@ -64,22 +67,48 @@ func parse(input io.Reader, zone *time.Location, keep func(entry) bool) ([]entry
 func (r *reader) line(text string) {
 	field := split(text)
 	switch {
+	case r.broken:
 	case field.name == "BEGIN":
-		r.inside = append(r.inside, field.value)
-		if field.value == "VEVENT" {
-			r.current, r.problem = &entry{}, nil
-		}
-	case field.name == "END" && len(r.inside) > 0:
-		r.inside = r.inside[:len(r.inside)-1]
-		if field.value == "VEVENT" && r.current != nil {
-			r.finish(*r.current)
-			r.current = nil
-		}
-	case r.current != nil && len(r.inside) > 0 && r.inside[len(r.inside)-1] == "VEVENT":
+		r.begin(partName(field))
+	case field.name == "END":
+		r.end(partName(field))
+	case r.current != nil && r.inside[len(r.inside)-1] == "VEVENT":
 		// Alarms and other parts inside an event have their own fields.
 		if err := r.current.set(field, r.zone); err != nil {
 			r.problem = err
 		}
+	}
+}
+
+// partName is the name of the part that a BEGIN or END line speaks of.
+func partName(field property) string { return strings.ToUpper(strings.TrimSpace(field.value)) }
+
+// begin opens a part of the file. Everything stands inside a VCALENDAR, and
+// an event directly in it.
+func (r *reader) begin(name string) {
+	depth := len(r.inside)
+	if (depth == 0) != (name == "VCALENDAR") || name == "VEVENT" && depth != 1 {
+		r.broken = true
+		return
+	}
+	r.inside = append(r.inside, name)
+	if name == "VEVENT" {
+		r.current, r.problem = &entry{}, nil
+	}
+}
+
+// end closes the part that was opened last. Another name means that lines
+// are missing.
+func (r *reader) end(name string) {
+	last := len(r.inside) - 1
+	if last < 0 || r.inside[last] != name {
+		r.broken = true
+		return
+	}
+	r.inside = r.inside[:last]
+	if name == "VEVENT" {
+		r.finish(*r.current)
+		r.current = nil
 	}
 }
 
