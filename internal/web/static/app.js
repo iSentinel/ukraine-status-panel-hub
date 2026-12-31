@@ -175,16 +175,15 @@ function tile(picture, name, big, small, look, link) {
 
 const names = (panels) => panels.map((panel) => panel.name).join(', ');
 
-/** The alert of all panels: an alert of one counts, "no alert" needs a fresh answer. */
+/** The alert of all panels: an alert of one counts, "no alert" needs a fresh answer of every panel. */
 function alertTile(panels) {
   const known = panels.filter((panel) => panel.status && !panel.reason);
   for (const state of ['active', 'stale-active']) {
     const those = known.filter((panel) => panel.status.miniAlert === state);
     if (those.length) return tile('alert', texts.alert, alertText(state), names(those), state === 'active' ? 'on' : 'old');
   }
-  const clear = known.filter((panel) => panel.status.miniAlert === 'clear');
-  const isClear = clear.length > 0 && clear.length === known.length;
-  return tile('alert', texts.alert, alertText(isClear ? 'clear' : 'unknown'), names(isClear ? clear : []), isClear ? '' : 'old');
+  const unclear = panels.filter((panel) => !known.includes(panel) || panel.status.miniAlert !== 'clear');
+  return tile('alert', texts.alert, alertText(unclear.length ? 'unknown' : 'clear'), names(unclear), unclear.length ? 'old' : '');
 }
 
 /** The cards at the top: panels, alert, values, the last event. */

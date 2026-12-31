@@ -107,6 +107,28 @@ async function checkRest(page) {
   assert.equal(await page.evaluate(() => window.hacked), undefined, 'a panel name ran as code');
 }
 
+/** The alert of all panels: "no alert" needs a fresh answer of every one. */
+async function checkAlertTile(page, hub) {
+  const usual = hub.panels;
+  const panel = (name, miniAlert, changes) => ({ ...usual[0], name, status: { ...status, miniAlert }, ...changes });
+  const silent = {
+    offline: panel('Silent', 'unknown', { state: 'offline', reason: 'no-answer' }),
+    waiting: panel('Silent', '', { state: 'waiting', status: null }),
+    missed: panel('Silent', 'unknown', { reason: 'no-answer' }),
+  };
+  const cases = [['all clear', panel('B', 'clear'), 'clear', 'No alert', ''], ['active and unknown', silent.offline, 'active', 'ALERT', 'active and unknown'],
+    ['stale and unknown', silent.missed, 'stale-active', 'Was on, no data now', 'stale and unknown'],
+    ...Object.entries(silent).map(([name, other]) => [`clear and ${name}`, other, 'clear', 'Alert not known', 'Silent'])];
+  for (const [name, other, first, big, small] of cases) {
+    hub.panels = [panel(name, first), other];
+    await page.clock.runFor(11000);
+    await page.locator('#panels h3', { hasText: name }).waitFor();
+    const texts = await page.locator('.tile').nth(1).locator('span').allInnerTexts();
+    assert.deepEqual(texts.slice(1), [big, small], name);
+  }
+  hub.panels = usual;
+}
+
 /** A silent Hub: no old "no alert" or "online" may look like the state of now. */
 async function checkLostHub(page, hub) {
   await page.selectOption('#language', 'en');
@@ -114,7 +136,7 @@ async function checkLostHub(page, hub) {
   await page.clock.runFor(11000);
   const first = page.locator('.card').first();
   await first.locator('.big', { hasText: 'No alert' }).waitFor();
-  await page.locator('.tile .big', { hasText: 'No alert' }).waitFor();
+  await page.locator('.tile .big', { hasText: 'Alert not known' }).waitFor(); // the others are silent
   hub.alive = false;
   await page.clock.runFor(11000);
   await page.locator('#problem').waitFor({ state: 'visible' });
@@ -123,6 +145,11 @@ async function checkLostHub(page, hub) {
     assert.equal(await page.innerText('#summary'), '');
     assert.equal(await page.locator('.card .good, .card .state.bad').count(), 0, `${language}: an old state looks new`);
     assert.equal(await page.locator('.card.old').count(), 6);
+    await page.click('nav a[href="#values"]');
+    await page.locator('#sources').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#sources .good').count(), 0, 'the values are not fresh either');
+    await page.click('nav a[href="#state"]');
+    await first.waitFor({ state: 'visible' });
     assert.equal(await first.locator('.state').innerText(), unknown);
     assert.equal(await first.locator('.big').innerText(), noAlert);
     assert.equal(await page.locator('.tile .big').nth(1).innerText(), noAlert);
@@ -135,6 +162,7 @@ async function checkLostHub(page, hub) {
   assert.equal(await page.innerText('#summary'), "На зв'язку 2 з 4");
   assert.equal(await first.locator('.big').innerText(), 'Тривоги немає');
   assert.equal(await first.getAttribute('class'), 'card');
+  assert.equal(await page.locator('#sources .state.good').count(), 1, 'fresh again');
 }
 
 async function main() {
@@ -151,6 +179,8 @@ async function main() {
     await checkEnglish(page);
     await checkRest(page);
     await checkLostHub(page, hub);
+    await page.selectOption('#language', 'en');
+    await checkAlertTile(page, hub);
   } finally {
     await browser.close();
   }
