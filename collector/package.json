@@ -1,0 +1,14 @@
+{
+  "name": "usp-collector",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/collector.test.mjs",
+    "dev": "wrangler d1 migrations apply usp-collector --local && wrangler dev",
+    "deploy": "wrangler deploy && wrangler d1 migrations apply usp-collector --remote"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "wrangler": "4.177.0"
+  }
+}

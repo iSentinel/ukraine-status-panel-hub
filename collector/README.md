@@ -1,0 +1,92 @@
+# Collector of diagnostic reports
+
+[Русский](README_RU.md)
+
+Receives the reports of the diagnostic firmware of USP Mini and shows them to
+the developer. It runs on Cloudflare Workers, apart from the Hub at home. The
+usual firmware and the Hub send nothing here.
+
+The diagnostic firmware does not exist yet. Until then `tools/fake_panel.mjs`
+stands in for a panel.
+
+## What it stores
+
+Only the fields described in [src/report.js](src/report.js). A report with one
+unknown field, or with a value of another shape, is refused as a whole. The
+format has no place for a Wi-Fi name, an address, a town or a password.
+
+- Reports: 30 days. Totals of each day (Kyiv time): one year.
+- The collector does not store the internet address of the sender, and its
+  request logs are off. Cloudflare itself sees the address, as any server does.
+- A panel can delete all of its data, and so can the developer on the page.
+
+## Start it
+
+You need Node.js 22 or newer and a free Cloudflare account.
+
+```
+cd collector
+npm ci
+npx wrangler login
+npm run deploy
+npx wrangler secret put ADMIN_PASSWORD
+```
+
+`npm run deploy` creates the database, starts the collector and prints its
+address, `https://usp-collector.<your name>.workers.dev`. Wrangler writes the
+number of the database into `wrangler.jsonc`; keep that line on your computer.
+The page asks for the password (at least 16 characters); the user name can be
+anything. Without the secret the page stays closed, and reports are accepted.
+
+Messages about crashes and silent panels in Telegram are optional. Make a bot
+with @BotFather, write to it once, then:
+
+```
+npx wrangler secret put TELEGRAM_TOKEN
+npx wrangler secret put TELEGRAM_CHAT
+```
+
+The chat number is in `message.chat.id` of
+`https://api.telegram.org/bot<token>/getUpdates`.
+
+Check it with a made-up panel, then delete that panel on the page:
+
+```
+node tools/fake_panel.mjs https://usp-collector.<your name>.workers.dev 1
+```
+
+## Requests of a panel
+
+The header `Authorization: Bearer <32 hexadecimal digits>` holds the key that
+the panel made for itself. The first report ties it to the number of the panel;
+only its SHA-256 is stored. Answers have no body, so nobody can command a panel
+through the collector.
+
+| Request | Body |
+|---|---|
+| `POST /v1/report` | a report, up to 1536 bytes |
+| `POST /v1/forget` | the number of the panel: delete all of its data |
+
+| Answer | Meaning |
+|---|---|
+| 204 | done |
+| 400, 411, 413 | not in the format, no length, too long |
+| 401, 403 | no key, or the key of another panel |
+| 429 | less than a minute after the last report |
+| 503 | too many panels: 200 in all, 50 new ones a day |
+
+A panel counts from its last report that got 204. When an answer is lost, it
+sends the report again with the same `boot` and `n`; the new one replaces the
+old one, so nothing is counted twice.
+
+## Limits
+
+- Anyone can send made-up reports under a new number. The limits above keep
+  the database from filling up, but the data is not proof.
+- The free plan allows 100,000 requests a day. A panel sends about 96.
+
+## Test
+
+`npm test` runs the collector in the local copy of Cloudflare Workers with a
+real database and opens the page in Chromium (`npx playwright install chromium`
+once, or the path of a browser in `CHROMIUM`).

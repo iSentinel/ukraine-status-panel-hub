@@ -40,6 +40,7 @@ Debian 13 OCI images for amd64 and arm64, native unprivileged Proxmox LXC/VM, an
 ## Development
 
 - [Roadmap](ROADMAP.md)
+- [Collector of diagnostic reports](collector/README.md): a separate service for the developer, not a part of the Hub
 - Checks: `go test ./...` and `node tests/page.cjs` (needs Playwright)
 - [Original architecture RFC](https://github.com/iSentinel/ukraine-status-panel-mini/issues/502)
 - [Issues](https://github.com/iSentinel/ukraine-status-panel-hub/issues)
