@@ -58,13 +58,20 @@ function serve(route, hub) {
 /** The cards and events in English. */
 async function checkEnglish(page) {
   await page.selectOption('#language', 'en');
+  await page.locator('#panels summary').first().click(); // the details of the first panel
   const cards = await page.locator('#panels .card').allInnerTexts();
   assert.equal(cards.length, 4);
   for (const text of ['Online', 'ALERT', '0.7.0', '3 d 4 h', 'program error', '-85 dBm', '30.3 KB', 'fuel prices: 4', 'fuel prices: 60 min']) {
     assert.ok(cards[0].includes(text), `no "${text}" in: ${cards[0]}`);
   }
-  assert.ok(cards[1].includes('No answer') && cards[1].includes('password') && cards[1].includes('not known'));
+  assert.ok(cards[1].includes('No answer') && cards[1].includes('password') && cards[1].includes('Alert not known'));
   assert.ok(cards[0].includes('limits: the Home server screen is off'), cards[0]);
+  const tiles = await page.locator('.tile').allInnerTexts();
+  for (const [index, text] of ['2 of 4 online', 'ALERT', '1 of 2 fresh', 'stopped answering'].entries()) {
+    assert.ok(tiles[index].includes(text), `no "${text}" in: ${tiles[index]}`);
+  }
+  assert.ok(!(await page.locator('#sources').isVisible()), 'the values have a part of their own');
+  await page.click('.tile[href="#values"]');
   const sources = await page.locator('#sources .card').allInnerTexts();
   for (const text of ['fresh data', 'On battery', '1:42 h', '–']) assert.ok(sources[0].includes(text), sources[0]);
   assert.ok(/4[23] %/.test(sources[0]), sources[0]);
@@ -74,7 +81,9 @@ async function checkEnglish(page) {
   assert.ok(cards[3].includes('pve: old data'), cards[3]);
   assert.ok(cards[3].includes('Missed the last request') && !cards[3].includes('ALERT'));
   assert.equal(await page.innerText('#summary'), '2 of 4 online');
+  await page.click('nav a[href="#events"]');
   assert.ok((await page.locator('#events li').first().innerText()).includes('stopped answering'), 'the newest event is first');
+  await page.click('nav a[href="#state"]');
 }
 
 /** The chosen language stays, a phone has no sideways scroll, names never run as code. */
@@ -84,7 +93,17 @@ async function checkRest(page) {
   await page.waitForSelector('.card');
   assert.equal(await page.innerText('#summary'), 'На связи 2 из 4');
   await page.setViewportSize({ width: 320, height: 700 });
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll');
+  for (const part of ['values', 'events', 'state']) {
+    await page.click(`nav a[href="#${part}"]`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `sideways scroll: ${part}`);
+  }
+  const back = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.selectOption('#theme', 'dark');
+  assert.equal(await back(), 'rgb(14, 17, 22)');
+  await page.selectOption('#theme', 'light');
+  await page.reload();
+  await page.waitForSelector('.card');
+  assert.equal(await back(), 'rgb(244, 246, 248)', 'the chosen theme stays');
   assert.equal(await page.evaluate(() => window.hacked), undefined, 'a panel name ran as code');
 }
 
@@ -94,17 +113,19 @@ async function checkLostHub(page, hub) {
   hub.panels[0].status.miniAlert = 'clear';
   await page.clock.runFor(11000);
   const first = page.locator('.card').first();
-  await first.locator('dd.good', { hasText: 'no' }).waitFor();
+  await first.locator('.big', { hasText: 'No alert' }).waitFor();
+  await page.locator('.tile .big', { hasText: 'No alert' }).waitFor();
   hub.alive = false;
   await page.clock.runFor(11000);
   await page.locator('#problem').waitFor({ state: 'visible' });
-  for (const [language, unknown] of [['en', 'not known'], ['ru', 'неизвестно'], ['uk', 'невідомо']]) {
+  for (const [language, unknown, noAlert] of [['en', 'not known', 'Alert not known'], ['ru', 'неизвестно', 'О тревоге неизвестно'], ['uk', 'невідомо', 'Про тривогу невідомо']]) {
     await page.selectOption('#language', language);
     assert.equal(await page.innerText('#summary'), '');
     assert.equal(await page.locator('.card .good, .card .state.bad').count(), 0, `${language}: an old state looks new`);
     assert.equal(await page.locator('.card.old').count(), 6);
     assert.equal(await first.locator('.state').innerText(), unknown);
-    assert.equal(await first.locator('dd').nth(1).innerText(), unknown, 'the alert, after the time of the last answer');
+    assert.equal(await first.locator('.big').innerText(), noAlert);
+    assert.equal(await page.locator('.tile .big').nth(1).innerText(), noAlert);
     assert.ok((await first.innerText()).includes('0.6.2'), 'the other values stay');
     assert.ok((await first.innerText()).includes(`limits: ${unknown}`), 'what it shows is not known either');
   }
@@ -112,7 +133,7 @@ async function checkLostHub(page, hub) {
   await page.clock.runFor(11000);
   await page.locator('#problem').waitFor({ state: 'hidden' });
   assert.equal(await page.innerText('#summary'), "На зв'язку 2 з 4");
-  assert.equal(await first.locator('dd').first().innerText(), 'немає');
+  assert.equal(await first.locator('.big').innerText(), 'Тривоги немає');
   assert.equal(await first.getAttribute('class'), 'card');
 }
 
