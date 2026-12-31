@@ -41,8 +41,8 @@ const help = `USP Hub shows the state of all your USP Mini panels on one page.
 
 It asks every panel once a minute. It can also show values of a UPS, of a
 Proxmox server or of your own programs on the panels and send them the next
-events of your calendars, and keep copies of their settings. It changes no
-settings.
+events of your calendars, and keep copies of their settings. It changes
+settings only on panels that you let work together ("groups" in the file).
 
 Usage:
   usp-hub [options]
@@ -150,13 +150,9 @@ func startCalendars(ctx context.Context, file *config.File) (*calendar.Board, er
 
 // run starts the Hub and returns when it is told to stop.
 func run(ctx context.Context, o options) error {
-	// Panels with a password must not become readable to everyone at home.
-	if o.panelPassword != "" && o.hubPassword == "" {
-		return errors.New("USP_PANEL_PASSWORD is set, so set USP_HUB_PASSWORD too")
-	}
-	file, err := config.Load(o.panels)
+	file, err := loadFile(o)
 	if err != nil {
-		return fmt.Errorf("the file %s: %w", o.panels, err)
+		return err
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -183,6 +179,7 @@ func run(ctx context.Context, o options) error {
 		toCopies, settings.Copies = store, store
 	}
 	all := fleet.New(file.Panels, panel.NewClient(o.panelPassword), board, calendars, past, toCopies)
+	all.Join(file.Groups)
 	server := newServer(o.listen, web.Handler(all, board, calendars, past, settings))
 	go all.Run(ctx)
 	slog.Info("USP Hub started", "version", version, "panels", len(file.Panels), "sources", len(file.Sources), "listen", o.listen)
@@ -196,6 +193,19 @@ func serve(ctx context.Context, server *http.Server) error {
 		return err
 	}
 	return nil
+}
+
+// loadFile reads the list of panels.
+func loadFile(o options) (*config.File, error) {
+	// Panels with a password must not become readable to everyone at home.
+	if o.panelPassword != "" && o.hubPassword == "" {
+		return nil, errors.New("USP_PANEL_PASSWORD is set, so set USP_HUB_PASSWORD too")
+	}
+	file, err := config.Load(o.panels)
+	if err != nil {
+		return nil, fmt.Errorf("the file %s: %w", o.panels, err)
+	}
+	return file, nil
 }
 
 // openCopies prepares the folder for the copies of the settings. They hold the

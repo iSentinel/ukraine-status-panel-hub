@@ -6,8 +6,9 @@ The Hub is one small program for a computer that is always on at home. It asks
 every panel for its state once a minute and shows all of them on one page. If
 you wish, it also shows values of a UPS, a Proxmox server or your own programs
 on the panels: [VALUES.md](VALUES.md), and events of your calendars:
-[CALENDARS.md](CALENDARS.md). It changes no settings of the panels,
-and they work the same when it is off.
+[CALENDARS.md](CALENDARS.md). It changes settings only on
+panels that you let work together: [GROUPS.md](GROUPS.md). All panels work
+the same when it is off.
 
 There are no ready files yet: the commands below build the program from this
 repository.

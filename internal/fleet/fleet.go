@@ -62,16 +62,17 @@ type Event struct {
 
 // Entry is what the Hub knows about one panel.
 type Entry struct {
-	Name   string        `json:"name"`
-	Host   string        `json:"host"`
-	State  State         `json:"state"`
-	Reason string        `json:"reason"`   // why the last request failed, or ""
-	Seen   *time.Time    `json:"seen"`     // the last good answer, or nothing
-	Status *panel.Status `json:"status"`   // from the last good answer, or nothing
-	Shown  *Shown        `json:"shown"`    // the last values sent to it, or nothing
-	Events *Events       `json:"calendar"` // the last list of events sent, or nothing
-	Copied *Copied       `json:"settings"` // the last copy of its settings, or nothing
-	misses int           // failed requests in a row
+	Name     string        `json:"name"`
+	Host     string        `json:"host"`
+	State    State         `json:"state"`
+	Reason   string        `json:"reason"`   // why the last request failed, or ""
+	Seen     *time.Time    `json:"seen"`     // the last good answer, or nothing
+	Status   *panel.Status `json:"status"`   // from the last good answer, or nothing
+	Shown    *Shown        `json:"shown"`    // the last values sent to it, or nothing
+	Events   *Events       `json:"calendar"` // the last list of events sent, or nothing
+	Copied   *Copied       `json:"settings"` // the last copy of its settings, or nothing
+	Together *Together     `json:"together"` // the group of the panel, or nothing
+	misses   int           // failed requests in a row
 }
 
 // Events says what became of the last list of calendar events for a panel.
@@ -106,6 +107,8 @@ type Client interface {
 	Show(ctx context.Context, target config.Panel, body []byte) error
 	SendEvents(ctx context.Context, target config.Panel, list string) error
 	Settings(ctx context.Context, target config.Panel) ([]byte, error)
+	Change(ctx context.Context, target config.Panel, body []byte) error
+	Turn(ctx context.Context, target config.Panel, screen string) error
 }
 
 // Board says what a panel shows now. values.Board is the real one.
@@ -133,7 +136,8 @@ type Fleet struct {
 	board     Board
 	calendars Calendars
 	history   History
-	copies    Copies // nil: no copies of the settings are wanted
+	copies    Copies   // nil: no copies of the settings are wanted
+	groups    []*group // panels that work together
 
 	mu      sync.RWMutex // guards the two lists below
 	entries []Entry
@@ -151,34 +155,32 @@ func New(panels []config.Panel, client Client, board Board, calendars Calendars,
 	return fleet
 }
 
-// Run asks every panel once per Interval until ctx ends. Each panel has its
-// own loop, so a panel that does not answer never delays the others.
+// Run asks every panel once per Interval until ctx ends. Every group, and
+// every panel without one, has its own loop, so a panel that does not answer
+// delays only those it works together with.
 func (f *Fleet) Run(ctx context.Context) {
 	var loops sync.WaitGroup
-	for index := range f.panels {
-		loops.Go(func() { f.watch(ctx, index) })
+	for _, one := range f.allLoops() {
+		loops.Go(func() { f.watch(ctx, one) })
 	}
 	loops.Wait()
 }
 
-// watch is the loop of one panel.
-func (f *Fleet) watch(ctx context.Context, index int) {
+// watch is the loop of a group. A panel never gets two requests at a time.
+func (f *Fleet) watch(ctx context.Context, g *group) {
 	ticker := time.NewTicker(Interval)
 	defer ticker.Stop()
 	for {
-		status, err := f.client.Read(ctx, f.panels[index])
-		if ctx.Err() != nil {
-			return // the Hub stops: this is not a failure of the panel
-		}
-		if err != nil {
-			f.history.Poll(f.panels[index].Name, nil, time.Now())
-			f.failed(index, err, time.Now())
-		} else {
-			f.history.Poll(f.panels[index].Name, &status, time.Now())
-			f.answered(index, status, time.Now())
-			f.show(ctx, index)
-			f.sendEvents(ctx, index)
-			f.copySettings(ctx, index, status.Alert)
+		answers := make([]bool, len(f.panels))
+		each(g.members, func(index int) { answers[index] = f.poll(ctx, index) })
+		if ctx.Err() == nil {
+			f.turnTogether(ctx, g)
+			each(g.members, func(index int) {
+				if answers[index] {
+					f.feed(ctx, index)
+				}
+			})
+			f.shareSettings(ctx, g)
 		}
 		select {
 		case <-ctx.Done():
@@ -188,8 +190,31 @@ func (f *Fleet) watch(ctx context.Context, index int) {
 	}
 }
 
-// show sends the next values to a panel that has just answered. It is a step
-// of the same loop, so a panel never gets two requests at a time.
+// poll asks a panel for its state and says whether it has answered.
+func (f *Fleet) poll(ctx context.Context, index int) bool {
+	name := f.panels[index].Name
+	status, err := f.client.Read(ctx, f.panels[index])
+	if ctx.Err() != nil {
+		return false // the Hub stops: this is not a failure of the panel
+	}
+	if err != nil {
+		f.history.Poll(name, nil, time.Now())
+		f.failed(index, err, time.Now())
+		return false
+	}
+	f.history.Poll(name, &status, time.Now())
+	f.answered(index, status, time.Now())
+	return true
+}
+
+// feed gives a panel that has just answered everything the Hub has for it.
+func (f *Fleet) feed(ctx context.Context, index int) {
+	f.show(ctx, index)
+	f.sendEvents(ctx, index)
+	f.copySettings(ctx, index)
+}
+
+// show sends the next values to a panel.
 func (f *Fleet) show(ctx context.Context, index int) {
 	target := f.panels[index]
 	now := time.Now()
@@ -209,7 +234,7 @@ func (f *Fleet) show(ctx context.Context, index int) {
 }
 
 // sendEvents gives a panel its list of events when the list has changed or
-// is due again. It is the last step of the loop, see show.
+// is due again.
 func (f *Fleet) sendEvents(ctx context.Context, index int) {
 	target, now := f.panels[index], time.Now()
 	list := f.calendars.List(target.Name, now)

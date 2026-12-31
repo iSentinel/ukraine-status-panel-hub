@@ -20,10 +20,10 @@ const now = '2026-12-31T12:00:00Z';
 const reply = {
   version: 'test', now,
   panels: [
-    { name: 'Kitchen', host: '192.168.1.50', state: 'online', reason: '', seen: now, status, shown: { source: 'limits', reason: 'off' }, settings: { time: now, reason: '' }, calendar: { count: 5, reason: '' } },
-    { name: EVIL, host: '192.168.1.51', state: 'offline', reason: 'login', seen: now, status: old, settings: { time: now, reason: 'not-written' } },
+    { name: 'Kitchen', host: '192.168.1.50', state: 'online', reason: '', seen: now, status, shown: { source: 'limits', reason: 'off' }, settings: { time: now, reason: '' }, calendar: { count: 5, reason: '' }, together: { main: 'Kitchen', reason: '', refused: null, absent: null } },
+    { name: EVIL, host: '192.168.1.51', state: 'offline', reason: 'login', seen: now, status: old, settings: { time: now, reason: 'not-written' }, together: { main: 'Kitchen', reason: 'waiting', refused: null, absent: null } },
     { name: 'New', host: '192.168.1.52', state: 'waiting', reason: '', seen: null, status: null },
-    { name: 'Missed', host: '192.168.1.53', state: 'online', reason: 'no-answer', seen: now, status: old, shown: { source: 'pve', reason: 'old' }, calendar: { count: 0, reason: 'refused' } },
+    { name: 'Missed', host: '192.168.1.53', state: 'online', reason: 'no-answer', seen: now, status: old, shown: { source: 'pve', reason: 'old' }, calendar: { count: 0, reason: 'refused' }, together: { main: 'Kitchen', reason: '', refused: ['miniTheme'], absent: ['voltage'] } },
   ],
   sources: [
     { name: 'limits', seen: now, fresh: true, error: '', screen: { title: EVIL, status: 'On battery', items: [
@@ -101,6 +101,9 @@ async function checkEnglish(page) {
   assert.ok(cards[3].includes('pve: old data'), cards[3]);
   assert.ok(cards[3].includes('Missed the last request') && !cards[3].includes('ALERT'));
   assert.equal(await page.innerText('#summary'), '2 of 4 online');
+  assert.ok(cards[0].includes('main panel of the group'), cards.join());
+  assert.ok(cards[1].includes('waiting for the first comparison'), cards[1]);
+  for (const text of ['settings as on "Kitchen"', 'does not show: voltage.', 'miniTheme']) assert.ok(cards[3].includes(text), cards[3]);
   assert.ok(/Calendars\s+5/.test(cards[0]) && cards[3].includes('has no calendar events'), cards.join());
   await page.click('nav a[href="#calendars"]');
   await page.locator('#calendars').waitFor({ state: 'visible' });

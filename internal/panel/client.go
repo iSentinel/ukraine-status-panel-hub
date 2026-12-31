@@ -2,7 +2,9 @@
 //
 // It reads GET /api/status and, only when the file says so, a copy of the
 // settings (GET /api/export). It sends values to the "Home server" screen
-// (POST /api/widgets) and calendar events. It never changes a setting, never restarts a panel and never installs firmware.
+// (POST /api/widgets) and calendar events. For panels that work together it
+// also changes settings (POST /api/config) and chooses the screen
+// (POST /api/screen). It never restarts a panel and never installs firmware.
 package panel
 
 import (
@@ -14,6 +16,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
@@ -24,6 +27,8 @@ const (
 	widgetsPath    = "/api/widgets"
 	eventsPath     = "/api/events"
 	exportPath     = "/api/export"
+	configPath     = "/api/config"
+	screenPath     = "/api/screen"
 	connectTimeout = 4 * time.Second
 	replyTimeout   = 8 * time.Second // the whole request, the login included
 	maxReplyBytes  = 32 * 1024       // the largest reply accepted
@@ -50,6 +55,7 @@ type Status struct {
 	Uptime      int64          `json:"uptime"`          // seconds since the start
 	Restart     string         `json:"miniRestart"`     // why the panel started
 	Alert       string         `json:"miniAlert"`       // clear, active, stale-active, unknown
+	Screen      string         `json:"miniScreen"`      // what it shows: time, weather, alert
 	Update      *string        `json:"miniUpdate"`      // newer version, "" when none
 	UpdateError string         `json:"miniUpdateError"` // why the check for it failed
 	Signal      *int           `json:"rssi"`            // Wi-Fi signal, dBm
@@ -138,6 +144,17 @@ func (c *Client) SendEvents(ctx context.Context, target config.Panel, list strin
 	return c.post(ctx, target, eventsPath, []byte(list))
 }
 
+// Change saves settings on one panel. Settings that the body does not name
+// stay as they are, and the panel goes on without a restart.
+func (c *Client) Change(ctx context.Context, target config.Panel, body []byte) error {
+	return c.post(ctx, target, configPath, body)
+}
+
+// Turn makes a panel show a screen now, for one full turn.
+func (c *Client) Turn(ctx context.Context, target config.Panel, screen string) error {
+	return c.post(ctx, target, screenPath, []byte(url.Values{"page": {screen}}.Encode()))
+}
+
 // post sends data to a panel and turns its answer into an error or nil.
 func (c *Client) post(ctx context.Context, target config.Panel, path string, body []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
@@ -182,8 +199,10 @@ func (c *Client) send(ctx context.Context, target config.Panel, method, path str
 		return nil, err
 	}
 	switch path {
-	case widgetsPath:
+	case widgetsPath, configPath:
 		request.Header.Set("Content-Type", "application/json")
+	case screenPath:
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	case eventsPath:
 		request.Header.Set("Content-Type", "text/plain; charset=utf-8")
 	}

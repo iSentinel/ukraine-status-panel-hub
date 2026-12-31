@@ -205,3 +205,20 @@ func TestPassword(t *testing.T) {
 		t.Errorf("the simple login: %v", err)
 	}
 }
+
+func TestChangeAndTurn(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = fmt.Sprintf("%s %s %s %s", r.Method, r.URL, r.Header.Get("Content-Type"), body)
+	}))
+	defer server.Close()
+	client, target := NewClient(""), config.Panel{Host: strings.TrimPrefix(server.URL, "http://")}
+	if err := client.Change(t.Context(), target, []byte("{}")); err != nil || got != "POST /api/config application/json {}" {
+		t.Errorf("settings: %v, %s", err, got)
+	}
+	if err := client.Turn(t.Context(), target, "weather2"); err != nil ||
+		got != "POST /api/screen application/x-www-form-urlencoded page=weather2" {
+		t.Errorf("screen: %v, %s", err, got)
+	}
+}

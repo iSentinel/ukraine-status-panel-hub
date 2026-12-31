@@ -39,6 +39,7 @@ func TestSettingsAreCopiedOnceADay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client, store := &settingsPanel{}, &shelf{}
 		f := New([]config.Panel{{Name: "Kitchen"}}, client, turns{}, &lists{}, &noHistory{}, store)
+		begin := time.Now()
 		for _, step := range []struct {
 			name         string
 			after        time.Duration
@@ -60,7 +61,10 @@ func TestSettingsAreCopiedOnceADay(t *testing.T) {
 		} {
 			time.Sleep(step.after)
 			client.asked, client.fault, store.fault = 0, step.panel, step.store
-			f.copySettings(t.Context(), 0, step.alert)
+			status := good(1000 + int64(time.Since(begin).Seconds()))
+			status.Alert = step.alert
+			f.answered(0, status, time.Now())
+			f.copySettings(t.Context(), 0)
 			reason := "none"
 			if entries, _ := f.Snapshot(time.Now()); entries[0].Copied != nil {
 				reason = entries[0].Copied.Reason
@@ -78,7 +82,10 @@ func TestSettingsAreCopiedOnceADay(t *testing.T) {
 func TestNoCopiesUnlessWanted(t *testing.T) {
 	client := &settingsPanel{}
 	f := New([]config.Panel{{Name: "Kitchen"}}, client, turns{}, &lists{}, &noHistory{}, nil)
-	f.copySettings(t.Context(), 0, "clear")
+	status := good(1000)
+	status.Alert = "clear"
+	f.answered(0, status, time.Now())
+	f.copySettings(t.Context(), 0)
 	if client.asked != 0 {
 		t.Error("the panel was asked")
 	}

@@ -45,6 +45,8 @@ type File struct {
 	// SettingsCopies asks the Hub to keep copies of the settings of the panels.
 	SettingsCopies bool `json:"settingsCopies"`
 
+	Groups []Group `json:"groups"` // panels that work together
+
 	Timezone  string              `json:"timezone"` // of the panels
 	Calendars map[string]Calendar `json:"calendars"`
 }
@@ -89,6 +91,9 @@ func parse(raw []byte) (*File, error) {
 		return nil, err
 	}
 	if err := checkSources(&file); err != nil {
+		return nil, err
+	}
+	if err := checkGroups(&file); err != nil {
 		return nil, err
 	}
 	return &file, checkCalendars(&file)

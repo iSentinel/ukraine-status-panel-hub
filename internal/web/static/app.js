@@ -103,7 +103,7 @@ function card(panel) {
   if (panel.reason) made.append(element('p', look, texts[panel.reason]));
   if (!panel.status) return made;
   made.append(element('p', 'big', alertText(alert)));
-  const lines = [isOld && [texts.seen, moment(panel.seen)], ...rows(panel.status), shownRow(panel), eventsRow(panel)].filter(Boolean);
+  const lines = [isOld && [texts.seen, moment(panel.seen)], ...rows(panel.status), shownRow(panel), eventsRow(panel), ...togetherRows(panel)].filter(Boolean);
   const isDetail = ([, , colour, detail]) => detail && !colour;
   made.append(table(lines.filter((line) => !isDetail(line))), details(panel.name, lines.filter(isDetail)));
   return made;
@@ -143,6 +143,20 @@ function eventsRow(panel) {
   if (!panel.calendar) return null;
   const { count, reason } = panel.calendar;
   return reason ? [texts.calendarsTab, texts.eventsReasons[reason] || texts[reason], 'warn'] : [texts.calendarsTab, texts.eventCount(count)];
+}
+
+/** Which panel this one follows, and what it could not take over. */
+function togetherRows(panel) {
+  if (!panel.together) return [];
+  const { main, reason, refused, absent } = panel.together;
+  const isMain = main === panel.name;
+  const text = reason ? texts.togetherReasons[reason] || texts[reason] : isMain ? texts.isMain : texts.asOn(main);
+  const screens = (absent || []).map((screen) => texts.screens[screen] || screen).join(', ');
+  return [
+    [texts.together, text, reason && reason !== 'waiting' ? 'warn' : ''],
+    screens && [texts.absentScreens, texts.turnOff(screens), 'warn'],
+    refused && refused.length && [texts.refusedSettings, refused.join(', '), 'warn'],
+  ].filter(Boolean);
 }
 
 /** One value of a source as a text; a value that is not known is a dash. */
