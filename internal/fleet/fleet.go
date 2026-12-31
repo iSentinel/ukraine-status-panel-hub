@@ -70,6 +70,7 @@ type Entry struct {
 	Status *panel.Status `json:"status"`   // from the last good answer, or nothing
 	Shown  *Shown        `json:"shown"`    // the last values sent to it, or nothing
 	Events *Events       `json:"calendar"` // the last list of events sent, or nothing
+	Copied *Copied       `json:"settings"` // the last copy of its settings, or nothing
 	misses int           // failed requests in a row
 }
 
@@ -104,6 +105,7 @@ type Client interface {
 	Read(ctx context.Context, target config.Panel) (panel.Status, error)
 	Show(ctx context.Context, target config.Panel, body []byte) error
 	SendEvents(ctx context.Context, target config.Panel, list string) error
+	Settings(ctx context.Context, target config.Panel) ([]byte, error)
 }
 
 // Board says what a panel shows now. values.Board is the real one.
@@ -131,6 +133,7 @@ type Fleet struct {
 	board     Board
 	calendars Calendars
 	history   History
+	copies    Copies // nil: no copies of the settings are wanted
 
 	mu      sync.RWMutex // guards the two lists below
 	entries []Entry
@@ -138,9 +141,9 @@ type Fleet struct {
 }
 
 // New makes the list. Nothing is asked before Run.
-func New(panels []config.Panel, client Client, board Board, calendars Calendars, history History) *Fleet {
+func New(panels []config.Panel, client Client, board Board, calendars Calendars, history History, copies Copies) *Fleet {
 	fleet := &Fleet{panels: panels, client: client, board: board, calendars: calendars,
-		history: history, events: limited(history.Events())}
+		history: history, copies: copies, events: limited(history.Events())}
 	for _, target := range panels {
 		fleet.entries = append(fleet.entries,
 			Entry{Name: target.Name, Host: target.Host, State: Waiting})
@@ -175,6 +178,7 @@ func (f *Fleet) watch(ctx context.Context, index int) {
 			f.answered(index, status, time.Now())
 			f.show(ctx, index)
 			f.sendEvents(ctx, index)
+			f.copySettings(ctx, index, status.Alert)
 		}
 		select {
 		case <-ctx.Done():

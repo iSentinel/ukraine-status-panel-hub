@@ -20,8 +20,8 @@ const now = '2026-12-31T12:00:00Z';
 const reply = {
   version: 'test', now,
   panels: [
-    { name: 'Kitchen', host: '192.168.1.50', state: 'online', reason: '', seen: now, status, shown: { source: 'limits', reason: 'off' }, calendar: { count: 5, reason: '' } },
-    { name: EVIL, host: '192.168.1.51', state: 'offline', reason: 'login', seen: now, status: old },
+    { name: 'Kitchen', host: '192.168.1.50', state: 'online', reason: '', seen: now, status, shown: { source: 'limits', reason: 'off' }, settings: { time: now, reason: '' }, calendar: { count: 5, reason: '' } },
+    { name: EVIL, host: '192.168.1.51', state: 'offline', reason: 'login', seen: now, status: old, settings: { time: now, reason: 'not-written' } },
     { name: 'New', host: '192.168.1.52', state: 'waiting', reason: '', seen: null, status: null },
     { name: 'Missed', host: '192.168.1.53', state: 'online', reason: 'no-answer', seen: now, status: old, shown: { source: 'pve', reason: 'old' }, calendar: { count: 0, reason: 'refused' } },
   ],
@@ -30,6 +30,7 @@ const reply = {
       { name: 'Claude', v: 42.5, u: '%', d: 0, st: 'warn' }, { name: 'Codex', v: null, u: '%' }, { name: 'Left', v: '1:42', u: 'h', st: 'ok' }] } },
     { name: 'pve', seen: null, fresh: false, error: 'no route', screen: null },
   ],
+  copies: true,
   calendars: [
     { name: 'home', count: 5, seen: now, error: '' },
     { name: EVIL, count: 0, seen: null, error: 'the calendar answered HTTP 404' },
@@ -47,6 +48,10 @@ function graphs(query) {
   return { step: Number(query.get('days')) * 300, points: query.get('panel') === EVIL ? [] : points };
 }
 
+/** Made-up copies: three of the first panel, one of the panel with the odd name. */
+const savedCopies = (panel) => ['20261231T100000Z', '20261230T100000Z', '20261201T100000Z']
+  .slice(0, { Kitchen: 3, [EVIL]: 1 }[panel] || 0).map((id) => ({ id, time: `2026-12-${id.slice(6, 8)}T10:00:00Z` }));
+
 /** All keys of an object with the keys inside its objects. */
 const keys = (object, before = '') => Object.entries(object).flatMap(([key, value]) =>
   (typeof value === 'object' ? keys(value, `${before}${key}.`) : `${before}${key}`)).sort();
@@ -63,6 +68,7 @@ function serve(route, hub) {
   const url = new URL(route.request().url());
   const name = url.pathname;
   if (name === '/api/history') return hub.alive ? route.fulfill({ json: graphs(url.searchParams) }) : route.abort();
+  if (name === '/api/settings') return hub.alive ? route.fulfill({ json: savedCopies(url.searchParams.get('panel')) }) : route.abort();
   if (name === '/api/panels') return hub.alive ? route.fulfill({ json: { ...reply, panels: hub.panels } }) : route.abort();
   const file = path.join(STATIC, name === '/' ? 'index.html' : name);
   return route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(file)] });
@@ -130,6 +136,22 @@ async function checkHistory(page) {
   await page.click('nav a[href="#state"]');
 }
 
+/** The copies of the settings: links to the files, a failure, a panel without copies. */
+async function checkCopies(page) {
+  await page.click('nav a[href="#copies"]');
+  const cards = page.locator('#copyCards .card');
+  await cards.nth(3).waitFor();
+  const texts = await cards.allInnerTexts();
+  assert.ok(texts[0].includes('12/31/26') && texts[0].includes('Older copies: 2'), texts[0]);
+  assert.ok(texts[1].includes('could not write') && texts[2].includes('No copies yet'), texts.join());
+  assert.ok(!/undefined|null|Invalid/.test(texts.join()), texts.join());
+  assert.equal(await cards.first().locator('a').count(), 3);
+  const link = new URL(await cards.nth(1).locator('a').getAttribute('href'), 'http://hub.local/');
+  assert.equal(link.pathname, '/api/settings/20261231T100000Z');
+  assert.equal(link.searchParams.get('panel'), EVIL);
+  await page.click('nav a[href="#state"]');
+}
+
 /** The chosen language stays, a phone has no sideways scroll, names never run as code. */
 async function checkRest(page) {
   await page.selectOption('#language', 'ru');
@@ -137,7 +159,7 @@ async function checkRest(page) {
   await page.waitForSelector('.card');
   assert.equal(await page.innerText('#summary'), 'На связи 2 из 4');
   await page.setViewportSize({ width: 320, height: 700 });
-  for (const part of ['values', 'calendars', 'history', 'events', 'state']) {
+  for (const part of ['values', 'calendars', 'history', 'copies', 'events', 'state']) {
     await page.click(`nav a[href="#${part}"]`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `sideways scroll: ${part}`);
   }
@@ -226,6 +248,7 @@ async function main() {
     await page.waitForSelector('.card');
     await checkEnglish(page);
     await checkHistory(page);
+    await checkCopies(page);
     await checkRest(page);
     await checkLostHub(page, hub);
     await page.selectOption('#language', 'en');

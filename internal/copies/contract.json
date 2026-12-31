@@ -1,0 +1,21 @@
+{
+  "hostname": "", "mode": "mini",
+  "wifi": [{"ssid": "", "passSet": true}],
+  "staSsid": "", "staPassSet": true, "apSsid": "", "apPassSet": true,
+  "brightness": 0, "autoBrightness": true, "backlightInverted": true, "rotation": 0,
+  "clock": {
+    "tz": "", "tzPosix": "", "lang": "", "lat": 0, "lon": 0,
+    "miniScreens": 0, "miniRotateSec": 0,
+    "miniAlertPriority": true, "miniAlertInRotation": true, "miniAlerts": true, "miniOffAbroad": 0,
+    "miniAlertRegion": 0, "miniDistrict": {"key": "", "name": ""},
+    "miniAlertDuration": true, "miniAlertFrame": true,
+    "miniTimeFormat": 0, "miniDateFormat": 0, "miniSecondsPosition": 0,
+    "miniBackground": "", "miniClockColors": {},
+    "miniCurrency": {"source": 0, "list": 0}, "miniForecastDays": 0,
+    "clock2": {"tz": "", "tzPosix": "", "label": ""},
+    "nightEnabled": true, "nightStart": "", "nightEnd": "", "nightLevel": 0,
+    "sunEnabled": true, "sunLow": 0, "sunRise": 0, "sunSet": 0, "sunOverlap": 0
+  },
+  "display": {"colorOrder": "", "invert": true, "rGain": 0, "gGain": 0, "bGain": 0},
+  "auth": {"passSet": true}
+}

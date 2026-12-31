@@ -42,6 +42,9 @@ type File struct {
 	Sources  map[string]Source   `json:"sources"`
 	Show     map[string][]string `json:"show"` // panel name: its sources
 
+	// SettingsCopies asks the Hub to keep copies of the settings of the panels.
+	SettingsCopies bool `json:"settingsCopies"`
+
 	Timezone  string              `json:"timezone"` // of the panels
 	Calendars map[string]Calendar `json:"calendars"`
 }

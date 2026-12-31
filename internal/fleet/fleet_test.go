@@ -16,7 +16,7 @@ var start = time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 
 // one makes a fleet of a single panel that is not asked by itself.
 func one() *Fleet {
-	return New([]config.Panel{{Name: "Kitchen", Host: "a"}}, nil, nil, nil, &noHistory{})
+	return New([]config.Panel{{Name: "Kitchen", Host: "a"}}, nil, nil, nil, &noHistory{}, nil)
 }
 
 // good is an answer of a panel that works for `uptime` seconds.
@@ -146,6 +146,8 @@ func (r *slowReader) SendEvents(_ context.Context, target config.Panel, list str
 	return r.busy
 }
 
+func (*slowReader) Settings(context.Context, config.Panel) ([]byte, error) { return nil, nil }
+
 func (r *slowReader) Read(ctx context.Context, target config.Panel) (panel.Status, error) {
 	if target.Name == "stuck" {
 		<-ctx.Done()
@@ -158,7 +160,7 @@ func (r *slowReader) Read(ctx context.Context, target config.Panel) (panel.Statu
 func TestStuckPanelDoesNotDelayOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		reader := &slowReader{asked: make(chan string, 100), busy: panel.ErrOff}
-		f := New([]config.Panel{{Name: "stuck"}, {Name: "fine"}}, reader, turns{}, &lists{}, &noHistory{})
+		f := New([]config.Panel{{Name: "stuck"}, {Name: "fine"}}, reader, turns{}, &lists{}, &noHistory{}, nil)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*Interval+time.Second)
 		defer cancel()
 		f.Run(ctx)
@@ -192,7 +194,7 @@ func (o *oneTurn) Next(string, time.Time) values.Turn {
 // the panel shows the last ones.
 func TestShownValuesEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{}, &lists{}, &noHistory{})
+		f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{}, &lists{}, &noHistory{}, nil)
 		reason := func() string {
 			entries, _ := f.Snapshot(time.Now())
 			if entries[0].Shown == nil {
@@ -217,7 +219,7 @@ func TestShownValuesEnd(t *testing.T) {
 }
 
 func TestShownValuesAfterLossAndRestart(t *testing.T) {
-	f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{}, &lists{}, &noHistory{})
+	f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{}, &lists{}, &noHistory{}, nil)
 	now := time.Now()
 	f.answered(0, good(1000), now)
 	f.show(t.Context(), 0)
@@ -239,7 +241,7 @@ func (l *lists) List(string, time.Time) string { return l.text }
 func TestEventsAreSentWhenNeeded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client, calendars := &slowReader{}, &lists{}
-		f := New([]config.Panel{{Name: "Kitchen"}}, client, turns{}, calendars, &noHistory{})
+		f := New([]config.Panel{{Name: "Kitchen"}}, client, turns{}, calendars, &noHistory{}, nil)
 		uptime := int64(1000)
 		// step lets time pass, then the panel answers and gets its list.
 		step := func(name string, after time.Duration, want int) {
@@ -299,7 +301,7 @@ func (*lostReader) Read(context.Context, config.Panel) (panel.Status, error) {
 func TestHistoryGetsEverything(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		history := &noHistory{before: []Event{{Panel: "Kitchen", Kind: CameBack}}}
-		f := New([]config.Panel{{Name: "Kitchen"}}, &lostReader{}, turns{}, &lists{}, history)
+		f := New([]config.Panel{{Name: "Kitchen"}}, &lostReader{}, turns{}, &lists{}, history, nil)
 		ctx, cancel := context.WithTimeout(t.Context(), 2*Interval+time.Second)
 		defer cancel()
 		f.Run(ctx)

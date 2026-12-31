@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"syscall"
 	"time"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/copies"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
@@ -39,7 +41,8 @@ const help = `USP Hub shows the state of all your USP Mini panels on one page.
 
 It asks every panel once a minute. It can also show values of a UPS, of a
 Proxmox server or of your own programs on the panels and send them the next
-events of your calendars. It changes no settings.
+events of your calendars, and keep copies of their settings. It changes no
+settings.
 
 Usage:
   usp-hub [options]
@@ -55,7 +58,8 @@ const helpEnd = `
 Passwords are read from the environment, never from the file:
   USP_PANEL_PASSWORD  the web password of the panels, when they have one
   USP_HUB_PASSWORD    the password of the Hub page. Needed when
-                      USP_PANEL_PASSWORD is set; the login name can be anything
+                      USP_PANEL_PASSWORD is set and for copies of the
+                      settings; the login name can be anything
   PROXMOX_TOKEN       user@realm!name=secret, for a source of the type proxmox
   USP_HUB_VALUES_KEY  the key for programs that send values to the Hub, at
                       least 16 characters; for sources of the type values
@@ -80,7 +84,7 @@ func readOptions() options {
 	var o options
 	flag.StringVar(&o.panels, "panels", "panels.json", "the file with the panels and the sources of values")
 	flag.StringVar(&o.listen, "listen", ":8080", "address and port of the page")
-	flag.StringVar(&o.data, "data", "", "folder for the history; without it the history ends with the Hub")
+	flag.StringVar(&o.data, "data", "", "folder for the history and the copies of settings; without it the history ends with the Hub")
 	flag.BoolVar(&o.debug, "debug", false, "write every failed request to the log")
 	flag.BoolVar(&o.showVersion, "version", false, "print the version and stop")
 	flag.Usage = func() {
@@ -169,17 +173,46 @@ func run(ctx context.Context, o options) error {
 		return fmt.Errorf("the folder for the history: %w", err)
 	}
 	defer past.Close()
-	all := fleet.New(file.Panels, panel.NewClient(o.panelPassword), board, calendars, past)
-	handler := web.Handler(all, board, calendars, past,
-		web.Options{Version: version, Password: o.hubPassword, Key: o.valuesKey, Senders: senders})
-	server := newServer(o.listen, handler)
+	settings := web.Options{Version: version, Password: o.hubPassword, Key: o.valuesKey, Senders: senders}
+	var toCopies fleet.Copies // stays nil when no copies are wanted
+	if file.SettingsCopies {
+		store, err := openCopies(o)
+		if err != nil {
+			return err
+		}
+		toCopies, settings.Copies = store, store
+	}
+	all := fleet.New(file.Panels, panel.NewClient(o.panelPassword), board, calendars, past, toCopies)
+	server := newServer(o.listen, web.Handler(all, board, calendars, past, settings))
 	go all.Run(ctx)
-	context.AfterFunc(ctx, func() { shutdown(server) })
 	slog.Info("USP Hub started", "version", version, "panels", len(file.Panels), "sources", len(file.Sources), "listen", o.listen)
+	return serve(ctx, server)
+}
+
+// serve answers requests until ctx ends.
+func serve(ctx context.Context, server *http.Server) error {
+	context.AfterFunc(ctx, func() { shutdown(server) })
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
+}
+
+// openCopies prepares the folder for the copies of the settings. They hold the
+// names of the Wi-Fi networks and the place of the home, so not everyone at
+// home may download them.
+func openCopies(o options) (*copies.Store, error) {
+	if o.data == "" {
+		return nil, errors.New(`"settingsCopies" needs the option -data with a folder`)
+	}
+	if o.hubPassword == "" {
+		return nil, errors.New(`"settingsCopies" needs the password of the page, USP_HUB_PASSWORD`)
+	}
+	store, err := copies.Open(filepath.Join(o.data, "settings"))
+	if err != nil {
+		return nil, fmt.Errorf("the folder for the copies of the settings: %w", err)
+	}
+	return store, nil
 }
 
 // newServer makes the web server with limits for slow or large requests.

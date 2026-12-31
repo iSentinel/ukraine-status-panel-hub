@@ -2,14 +2,17 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/copies"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
@@ -33,7 +36,7 @@ func ask(password, method, path string, change func(*http.Request)) *httptest.Re
 	}
 	recorder := httptest.NewRecorder()
 	board := values.NewBoard([]string{"ups", "limits"}, nil)
-	options := Options{"1.2.3", password, testKey, map[string]bool{"limits": true}}
+	options := Options{"1.2.3", password, testKey, map[string]bool{"limits": true}, saved{}}
 	Handler(fixed{}, board, calendar.NewBoard(nil, time.UTC), past{}, options).ServeHTTP(recorder, request)
 	return recorder
 }
@@ -119,6 +122,45 @@ func TestHistory(t *testing.T) {
 	}
 	if code := ask("secret", "GET", "/api/history?days=1", nil).Code; code != 401 {
 		t.Errorf("without the password: HTTP %d", code)
+	}
+}
+
+// saved has one copy of the panel "a b".
+type saved struct{}
+
+func (saved) List(panel string) ([]copies.Copy, error) {
+	if panel != "a b" {
+		return []copies.Copy{}, nil
+	}
+	return []copies.Copy{{ID: "1", Time: time.Unix(0, 0).UTC()}}, nil
+}
+
+func (saved) Read(panel, id string) ([]byte, error) {
+	if panel != "a b" || id != "1" {
+		return nil, os.ErrNotExist
+	}
+	return []byte("{}\n"), nil
+}
+
+func TestCopies(t *testing.T) {
+	for path, want := range map[string]string{
+		"/api/settings?panel=a+b":   `200 [{"id":"1","time":"1970-01-01T00:00:00Z"}]`,
+		"/api/settings?panel=c":     "200 []",
+		"/api/settings/1?panel=a+b": "200 {}",
+		"/api/settings/2?panel=a+b": "404 There is no such copy.",
+	} {
+		reply := ask("", "GET", path, nil)
+		if got := fmt.Sprintf("%d %s", reply.Code, strings.TrimSpace(reply.Body.String())); got != want {
+			t.Errorf("%s: %s", path, got)
+		}
+		if isFile := strings.HasPrefix(reply.Header().Get("Content-Disposition"), "attachment"); isFile != (want == "200 {}") {
+			t.Errorf("%s: wrong Content-Disposition", path)
+		}
+	}
+	for _, path := range []string{"/api/settings?panel=a+b", "/api/settings/1?panel=a+b"} {
+		if code := ask("secret", "GET", path, nil).Code; code != 401 {
+			t.Errorf("%s without the password: HTTP %d", path, code)
+		}
 	}
 }
 
