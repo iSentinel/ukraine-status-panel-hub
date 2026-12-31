@@ -1,5 +1,6 @@
 # Only these files are needed for the build.
 *
 !go.mod
+!go.sum
 !cmd
 !internal
