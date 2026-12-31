@@ -156,7 +156,8 @@ function sourceCard(source) {
     element('span', `state ${isFresh ? 'good' : ''}`, texts[state]));
   made.append(top, element('p', 'address', [source.name, source.screen?.status].filter(Boolean).join(' · ')));
   if (source.error) made.append(element('p', 'warn', source.error));
-  const looks = { ok: 'good', warn: 'warn', bad: 'bad' };
+  // The colour of an old value would say something about now.
+  const looks = isFresh ? { ok: 'good', warn: 'warn', bad: 'bad' } : {};
   const lines = (source.screen ? source.screen.items : []).map((item) => [item.name, valueText(item), looks[item.st]]);
   if (source.seen) lines.push([texts.seen, moment(source.seen)]);
   made.append(table(lines));
@@ -183,7 +184,8 @@ function alertTile(panels) {
     if (those.length) return tile('alert', texts.alert, alertText(state), names(those), state === 'active' ? 'on' : 'old');
   }
   const unclear = panels.filter((panel) => !known.includes(panel) || panel.status.miniAlert !== 'clear');
-  return tile('alert', texts.alert, alertText(unclear.length ? 'unknown' : 'clear'), names(unclear), unclear.length ? 'old' : '');
+  const isClear = panels.length > 0 && !unclear.length;
+  return tile('alert', texts.alert, alertText(isClear ? 'clear' : 'unknown'), names(unclear), isClear ? '' : 'old');
 }
 
 /** The cards at the top: panels, alert, values, the last event. */

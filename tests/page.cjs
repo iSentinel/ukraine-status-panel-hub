@@ -27,7 +27,7 @@ const reply = {
   ],
   sources: [
     { name: 'limits', seen: now, fresh: true, error: '', screen: { title: EVIL, status: 'On battery', items: [
-      { name: 'Claude', v: 42.5, u: '%', d: 0, st: 'warn' }, { name: 'Codex', v: null, u: '%' }, { name: 'Left', v: '1:42', u: 'h' }] } },
+      { name: 'Claude', v: 42.5, u: '%', d: 0, st: 'warn' }, { name: 'Codex', v: null, u: '%' }, { name: 'Left', v: '1:42', u: 'h', st: 'ok' }] } },
     { name: 'pve', seen: null, fresh: false, error: 'no route', screen: null },
   ],
   events: [
@@ -126,6 +126,10 @@ async function checkAlertTile(page, hub) {
     const texts = await page.locator('.tile').nth(1).locator('span').allInnerTexts();
     assert.deepEqual(texts.slice(1), [big, small], name);
   }
+  hub.panels = [];
+  await page.clock.runFor(11000);
+  await page.locator('#panels .card').first().waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.tile .big').nth(1).innerText(), 'Alert not known', 'no panels');
   hub.panels = usual;
 }
 
@@ -147,7 +151,7 @@ async function checkLostHub(page, hub) {
     assert.equal(await page.locator('.card.old').count(), 6);
     await page.click('nav a[href="#values"]');
     await page.locator('#sources').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#sources .good').count(), 0, 'the values are not fresh either');
+    assert.equal(await page.locator('#sources .good, #sources dd.warn').count(), 0, 'the values are not fresh either');
     await page.click('nav a[href="#state"]');
     await first.waitFor({ state: 'visible' });
     assert.equal(await first.locator('.state').innerText(), unknown);
@@ -162,7 +166,7 @@ async function checkLostHub(page, hub) {
   assert.equal(await page.innerText('#summary'), "На зв'язку 2 з 4");
   assert.equal(await first.locator('.big').innerText(), 'Тривоги немає');
   assert.equal(await first.getAttribute('class'), 'card');
-  assert.equal(await page.locator('#sources .state.good').count(), 1, 'fresh again');
+  assert.equal(await page.locator('#sources .good').count(), 2, 'fresh again, with the colour of the value');
 }
 
 async function main() {
