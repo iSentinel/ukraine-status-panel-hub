@@ -287,6 +287,7 @@ function draw() {
   byId('lines').replaceChildren(...(lines.length ? lines : [element('li', '', texts.noEvents)]));
   nameHistoryPanels(data.panels.map((panel) => panel.name));
   byId('version').textContent = `USP Hub ${data.version}`;
+  document.dispatchEvent(new Event('data'));
 }
 
 /** Reads the Hub and draws the page, again and again. */

@@ -29,6 +29,9 @@ Write your panels into `panels.json`, at most 32:
 | `host` | the IP address of the panel, without `http://`. Names such as `usp-mini.local` often do not work from Docker, so prefer the IP address and reserve it in the router |
 | `user` | the login name of the panel's page; leave it out when it is `admin` |
 
+You can also skip this step: with a password of the page the Hub starts with an
+empty list, and you add the panels in the browser, see [SETUP.md](SETUP.md).
+
 The file `panels.json` of `tools/panels.py` from USP Mini fits as it is.
 
 ## 2. Passwords, only when the panels have one

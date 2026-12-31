@@ -2,7 +2,7 @@
 
 Status: the first version is in development; no acceptance gate is completed.
 
-Done so far, a part of HUB-01 and HUB-02: a read-only page with the state of all panels over their HTTP API, an image for Docker, a service for Debian 13 and CI. A part of HUB-04 and HUB-06: the Hub shows values of a UPS (NUT), a Proxmox server and own programs on the panels over their HTTP API ([docs/VALUES.md](docs/VALUES.md)), and the events of calendars with reminders ([docs/CALENDARS.md](docs/CALENDARS.md)). The history of 30 days with graphs, in small text files. Copies of the settings of the panels ([docs/SETTINGS_COPIES.md](docs/SETTINGS_COPIES.md)). Groups of panels with the same settings and screens ([docs/GROUPS.md](docs/GROUPS.md)). Without a database, pairing and MQTT, which the page does not need.
+Done so far, a part of HUB-01 and HUB-02: a read-only page with the state of all panels over their HTTP API, an image for Docker, a service for Debian 13 and CI. A part of HUB-04 and HUB-06: the Hub shows values of a UPS (NUT), a Proxmox server and own programs on the panels over their HTTP API ([docs/VALUES.md](docs/VALUES.md)), and the events of calendars with reminders ([docs/CALENDARS.md](docs/CALENDARS.md)). The history of 30 days with graphs, in small text files. Copies of the settings of the panels ([docs/SETTINGS_COPIES.md](docs/SETTINGS_COPIES.md)). Groups of panels with the same settings and screens ([docs/GROUPS.md](docs/GROUPS.md)). The setup of the Hub in the browser, with a search for panels ([docs/SETUP.md](docs/SETUP.md)). Without a database, pairing and MQTT, which the page does not need.
 
 Source: [RFC #502](https://github.com/iSentinel/ukraine-status-panel-mini/issues/502).
 

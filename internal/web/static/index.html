@@ -12,6 +12,7 @@
 <script src="app.js" defer></script>
 <script src="history.js" defer></script>
 <script src="copies.js" defer></script>
+<script src="setup.js" defer></script>
 </head>
 <body>
 <header>
@@ -37,6 +38,7 @@
   <a href="#history" data-icon="history"><span data-text="historyTab"></span></a>
   <a href="#copies" data-icon="copies" id="copiesLink" hidden><span data-text="copiesTab"></span></a>
   <a href="#events" data-icon="events"><span data-text="eventsTab"></span></a>
+  <a href="#setup" data-icon="setup"><span data-text="setupTab"></span></a>
 </nav>
 <main>
   <p id="problem" class="problem" role="alert" hidden></p>
@@ -76,6 +78,18 @@
       <h2 data-text="eventsTitle"></h2>
       <ul id="lines"></ul>
     </div>
+  </section>
+  <section id="setup" hidden>
+    <p id="setupOff" data-text="setupOff" hidden></p>
+    <form id="setupForm" hidden>
+      <div id="setupPanels"></div>
+      <div id="setupChoices"></div>
+      <div id="setupOther"></div>
+      <div class="save">
+        <button id="setupSave" class="main" data-text="save"></button>
+        <p id="setupNote" role="status"></p>
+      </div>
+    </form>
   </section>
   <footer>
     <p data-text="alertNote"></p>

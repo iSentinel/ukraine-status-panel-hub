@@ -9,7 +9,7 @@ import (
 )
 
 func TestGoodFile(t *testing.T) {
-	file, err := parse([]byte("\xef\xbb\xbf" + `{"panels":[
+	file, err := Parse([]byte("\xef\xbb\xbf" + `{"panels":[
 		{"name":"Кухня","host":"192.168.1.50"},
 		{"name":"Office","host":"usp-pro.local:8080","user":"me"}]}`))
 	if err != nil {
@@ -39,7 +39,7 @@ func TestWrongFiles(t *testing.T) {
 		"same name twice": `{"panels":[{"name":"a","host":"b"},{"name":"A","host":"c"}]}`,
 		"extra text":      `{"panels":[{"name":"a","host":"b"}]} {}`,
 	} {
-		if _, err := parse([]byte(text)); err == nil {
+		if _, err := Parse([]byte(text)); err == nil {
 			t.Errorf("%s: the file was taken", name)
 		}
 	}
@@ -58,7 +58,7 @@ func TestSameAddressTwice(t *testing.T) {
 		{"192.168.1.5", "192.168.1.5:8080", true},
 		{"192.168.1.5", "192.168.1.6", true},
 	} {
-		_, err := parse(fmt.Appendf(nil, list, test.first, test.second))
+		_, err := Parse(fmt.Appendf(nil, list, test.first, test.second))
 		if (err == nil) != test.allowed {
 			t.Errorf("%s and %s: %v", test.first, test.second, err)
 		}
@@ -70,7 +70,7 @@ func TestSources(t *testing.T) {
 	good := `"language":"en","show":{"a":["ups","own"]},"sources":{
 		"ups":{"type":"nut","address":"127.0.0.1:3493","ups":"ups"},
 		"pve":{"type":"proxmox","url":"https://10.0.0.1:8006/"},"own":{"type":"values"}}`
-	read, err := parse(fmt.Appendf(nil, file, good))
+	read, err := Parse(fmt.Appendf(nil, file, good))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestSources(t *testing.T) {
 		"unknown panel":  `"show":{"b":[]}`,
 		"unknown source": `"show":{"a":["x"]}`,
 	} {
-		if _, err := parse(fmt.Appendf(nil, file, text)); err == nil {
+		if _, err := Parse(fmt.Appendf(nil, file, text)); err == nil {
 			t.Errorf("%s: the file was taken", name)
 		}
 	}
@@ -97,7 +97,7 @@ func TestSources(t *testing.T) {
 
 func TestCalendars(t *testing.T) {
 	const file = `{"panels":[{"name":"a","host":"b"}],%s}`
-	read, err := parse(fmt.Appendf(nil, file, `"calendars":{"my-work":{"panels":["a"]},"x":{"panels":["a"],"remind":-1}}`))
+	read, err := Parse(fmt.Appendf(nil, file, `"calendars":{"my-work":{"panels":["a"]},"x":{"panels":["a"],"remind":-1}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestCalendars(t *testing.T) {
 		"panel twice":   `"groups":[{"main":"a","others":["a"]}]`,
 		"link inside":   `"calendars":{"a":{"panels":["a"],"link":"https://b"}}`,
 	} {
-		if _, err := parse(fmt.Appendf(nil, file, text)); err == nil {
+		if _, err := Parse(fmt.Appendf(nil, file, text)); err == nil {
 			t.Errorf("%s: the file was taken", name)
 		}
 	}
@@ -142,15 +142,15 @@ func TestLoad(t *testing.T) {
 
 func TestGroups(t *testing.T) {
 	const panels = `{"panels":[{"name":"a","host":"x"},{"name":"b","host":"y"},{"name":"c","host":"z"}]`
-	alone, err := parse([]byte(panels + "}"))
+	alone, err := Parse([]byte(panels + "}"))
 	if err != nil || len(alone.Groups) != 0 {
 		t.Errorf("without groups every panel works on its own: %+v, %v", alone.Groups, err)
 	}
-	read, err := parse([]byte(panels + `,"groups":[{"main":"a","others":["b","c"]}]}`))
+	read, err := Parse([]byte(panels + `,"groups":[{"main":"a","others":["b","c"]}]}`))
 	if err != nil || len(read.Groups) != 1 || read.Groups[0].Screens {
 		t.Errorf("wrong groups: %+v, %v", read.Groups, err)
 	}
-	if _, err = parse([]byte(panels + `,"groups":[{"main":"a","others":["b"]},{"main":"c","others":["b"]}]}`)); err == nil {
+	if _, err = Parse([]byte(panels + `,"groups":[{"main":"a","others":["b"]},{"main":"c","others":["b"]}]}`)); err == nil {
 		t.Error("a panel cannot follow two others")
 	}
 }

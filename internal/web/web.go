@@ -1,7 +1,8 @@
 // Package web serves the page of the Hub and the data behind it.
 //
-// The page only reads. The one address that takes something is
-// /api/values/NAME: a program with the right key can send values there.
+// Two addresses take something: /api/values/NAME, where a program with the
+// right key can send values, and /api/setup, where the owner changes the setup
+// of the Hub (setup.go).
 package web
 
 import (
@@ -71,6 +72,8 @@ type Options struct {
 	Key      string          // for /api/values; empty: nobody can send
 	Senders  map[string]bool // sources whose values come over /api/values
 	Copies   Copies          // nil: the Hub keeps no copies of the settings
+	Editor   Editor          // nil: the page cannot change the setup
+	Finder   Finder          // together with Editor
 }
 
 // answer is the reply of /api/panels.
@@ -82,6 +85,7 @@ type answer struct {
 	Sources   []values.Source     `json:"sources"`
 	Calendars []calendar.Calendar `json:"calendars"`
 	Copies    bool                `json:"copies"` // whether /api/settings is there
+	Setup     bool                `json:"setup"`  // whether /api/setup is there
 }
 
 // Handler returns the whole web part. The password protects the page (any
@@ -96,12 +100,15 @@ func Handler(source Fleet, board Board, calendars Calendars, past History, optio
 	mux.HandleFunc("GET /api/panels", func(w http.ResponseWriter, _ *http.Request) {
 		now := time.Now()
 		panels, events := source.Snapshot(now)
-		send(w, answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now), options.Copies != nil})
+		send(w, answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now), options.Copies != nil, options.Editor != nil})
 	})
 	mux.HandleFunc("GET /api/history", graphs(past))
 	if options.Copies != nil {
 		mux.HandleFunc("GET /api/settings", listCopies(options.Copies))
 		mux.HandleFunc("GET /api/settings/{id}", giveCopy(options.Copies))
+	}
+	if options.Editor != nil {
+		addSetup(mux, options.Editor, options.Finder)
 	}
 	all := http.NewServeMux()
 	all.Handle("/", guard(mux, options.Password))

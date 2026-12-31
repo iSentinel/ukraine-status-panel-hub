@@ -6,6 +6,8 @@ same time. The models may be different.
 
 ## Setup
 
+In the browser: [SETUP.md](SETUP.md). Or in the file:
+
 1. Choose the main panel. The others take its settings and lose their own, so
    save them first: [SETTINGS_COPIES.md](SETTINGS_COPIES.md).
 2. Write the group into `panels.json`:

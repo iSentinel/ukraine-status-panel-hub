@@ -1,0 +1,294 @@
+// The part "Setup": the panels, groups, calendars and sources of the Hub.
+// The form changes the object `draft`; "Save" sends it to the Hub.
+'use strict';
+
+const FIND_MS = 20000; // the Hub asks the whole home network
+const NAME = '[a-z0-9\\-]{1,20}'; // of a calendar or a source, as in the Hub
+
+let draft = null; // the setup in the form, or nothing before it is read
+
+/** Turns the answer of the Hub into the draft: names of panels become the panels themselves. */
+function makeDraft({ file, known, revision }) {
+  const panels = file.panels || [];
+  const byName = (name) => panels.find((panel) => panel.name === name);
+  const sources = Object.entries(file.sources || {}).map(([name, source]) => ({
+    ...source, name, shownOn: new Set(panels.filter((panel) => file.show?.[panel.name]?.includes(name))),
+  }));
+  return {
+    panels, sources, known, revision,
+    groups: (file.groups || []).map((group) => ({ ...group, main: byName(group.main), others: new Set(group.others.map(byName)) })),
+    calendars: Object.entries(file.calendars || {}).map(([name, calendar]) => ({
+      name, link: '', remind: calendar.remind, panels: new Set(calendar.panels.map(byName)),
+    })),
+    language: file.language, timezone: file.timezone, settingsCopies: Boolean(file.settingsCopies), proxmox: '', values: '',
+  };
+}
+
+/** The names of the chosen panels that are still in the list, in its order. */
+const namesOf = (chosen) => draft.panels.filter((panel) => chosen.has(panel)).map((panel) => panel.name);
+
+/** Turns the draft into the request for the Hub. */
+function makeRequest() {
+  const named = (list, value) => Object.fromEntries(list.map((item) => [item.name, value(item)]));
+  const file = {
+    panels: draft.panels,
+    groups: draft.groups.map(({ main, others, screens }) => ({ main: main.name, others: namesOf(others), screens })),
+    calendars: named(draft.calendars, ({ panels, remind }) => ({ panels: namesOf(panels), remind })),
+    sources: named(draft.sources, ({ name, shownOn, isNew, ...source }) => source),
+    show: named(draft.panels, (panel) => draft.sources.filter((source) => source.shownOn.has(panel)).map((source) => source.name)),
+    language: draft.language, timezone: draft.timezone, settingsCopies: draft.settingsCopies,
+  };
+  const secrets = { calendars: named(draft.calendars, ({ link }) => link), proxmox: draft.proxmox, values: draft.values };
+  return { file, secrets, revision: draft.revision };
+}
+
+/** A line of the form: its name and the field that changes object[key]. */
+function field(label, object, key, rules = {}) {
+  const line = element('label', 'field', label);
+  const input = Object.assign(element('input'), { value: object[key] ?? '', autocomplete: 'off', ...rules });
+  input.addEventListener('input', () => {
+    object[key] = rules.type === 'number' ? input.valueAsNumber : input.value.trim();
+  });
+  line.append(input);
+  return line;
+}
+
+/** A field for a secret. It never shows the one that the Hub has. */
+const secretField = (label, object, key, isKnown) => field(label, object, key,
+  { type: 'password', autocomplete: 'new-password', placeholder: isKnown ? texts.setup.known : '', required: !isKnown });
+
+/** A box to tick. */
+function tick(label, isOn, change) {
+  const line = element('label', 'tick');
+  const box = Object.assign(element('input'), { type: 'checkbox', checked: isOn });
+  box.addEventListener('change', () => change(box.checked));
+  line.append(box, label);
+  return line;
+}
+
+/** Boxes for all panels; `chosen` is the set of those that are ticked. */
+function panelTicks(label, chosen, without) {
+  const group = element('fieldset');
+  group.append(element('legend', '', label));
+  for (const panel of draft.panels.filter((one) => one !== without)) {
+    group.append(tick(panel.name || panel.host, chosen.has(panel), (isOn) => (isOn ? chosen.add(panel) : chosen.delete(panel))));
+  }
+  return group;
+}
+
+/** A list to choose from; `choices` are pairs of a value and a text. */
+function choice(label, choices, chosen, change) {
+  const line = element('label', 'field', label);
+  const list = element('select');
+  choices.forEach(([value, text], index) => {
+    const option = Object.assign(element('option', '', text), { value: index });
+    option.selected = value === chosen;
+    list.append(option);
+  });
+  list.addEventListener('change', () => change(choices[list.value][0]));
+  line.append(list);
+  return line;
+}
+
+/** A button that does something and draws the form again. */
+function button(text, act, look = '') {
+  const made = Object.assign(element('button', look, text), { type: 'button' });
+  made.addEventListener('click', async () => { await act(); drawSetup(); });
+  return made;
+}
+
+/** A card for one item with a button that calls `remove`. */
+function itemCard(title, remove, ...lines) {
+  const made = element('div', 'card item');
+  const top = element('div', 'top');
+  top.append(element('h3', '', title), button(texts.setup.remove, remove, 'quiet'));
+  made.append(top, ...lines);
+  return made;
+}
+
+/** Takes an item out of a list. */
+const drop = (list, item) => list.splice(list.indexOf(item), 1);
+
+/** One part of the form: a title, a note, the cards and a button for one more. */
+function setupPart(title, note, cards, ...buttons) {
+  const made = element('section');
+  made.append(element('h2', '', title));
+  if (note) made.append(element('p', 'address', note));
+  const grid = element('div', 'cards items');
+  grid.append(...cards);
+  const line = element('div', 'filters');
+  line.append(...buttons);
+  made.append(grid, line);
+  return made;
+}
+
+/** Removes a panel and everything that cannot be without it. */
+function removePanel(panel) {
+  drop(draft.panels, panel);
+  draft.groups = draft.groups.filter((group) => group.main !== panel);
+  for (const { others } of draft.groups) others.delete(panel);
+}
+
+function panelsPart() {
+  const words = texts.setup;
+  const cards = draft.panels.map((panel) => {
+    const name = field(words.name, panel, 'name', { required: true, maxLength: 40 });
+    name.addEventListener('change', drawChoices); // the other parts show the name
+    return itemCard(panel.name || words.newPanel, () => removePanel(panel), name,
+      field(words.address, panel, 'host', { required: true, placeholder: '192.168.1.50', pattern: '[a-zA-Z0-9.\\-]+(:[0-9]{1,5})?' }));
+  });
+  return setupPart(texts.panelsTitle, words.panelsNote, cards,
+    button(words.find, findPanels), button(words.addPanel, () => draft.panels.push({ name: '', host: '' })));
+}
+
+function groupsPart() {
+  const words = texts.setup;
+  const cards = draft.groups.map((group, index) => itemCard(`${words.group} ${index + 1}`, () => drop(draft.groups, group),
+    choice(words.main, draft.panels.map((panel) => [panel, panel.name]), group.main, (panel) => { group.main = panel; group.others.delete(panel); drawSetup(); }),
+    panelTicks(words.others, group.others, group.main),
+    tick(words.sameScreens, group.screens, (isOn) => { group.screens = isOn; })));
+  const add = button(words.addGroup, () => draft.groups.push({ main: draft.panels[0], others: new Set(), screens: true }));
+  add.disabled = draft.panels.length < 2;
+  return setupPart(words.groups, words.groupsNote, cards, add);
+}
+
+function calendarsPart() {
+  const words = texts.setup;
+  const cards = draft.calendars.map((calendar) => itemCard(calendar.name || words.newCalendar, () => drop(draft.calendars, calendar),
+    field(words.shortName, calendar, 'name', { required: true, pattern: NAME, readOnly: !calendar.isNew }),
+    secretField(words.link, calendar, 'link', !calendar.isNew && draft.known.calendars[calendar.name]),
+    field(words.remind, calendar, 'remind', { type: 'number', min: -1, max: 10080, required: true }),
+    panelTicks(words.shownOn, calendar.panels)));
+  return setupPart(texts.calendarsTab, words.calendarsNote, cards,
+    button(words.addCalendar, () => draft.calendars.push({ name: '', link: '', remind: 30, isNew: true, panels: new Set(draft.panels) })));
+}
+
+/** The fields that a source of this type needs. */
+function sourceFields(source) {
+  const words = texts.setup;
+  const title = field(words.screenTitle, source, 'title', { maxLength: 32 });
+  if (source.type === 'nut') {
+    return [title, field(words.address, source, 'address', { required: true, placeholder: '192.168.1.5:3493' }),
+      field(words.ups, source, 'ups', { required: true, placeholder: 'ups' })];
+  }
+  if (source.type === 'proxmox') {
+    return [title, field(words.address, source, 'url', { required: true, placeholder: 'https://192.168.1.5:8006', pattern: 'https://.+' }),
+      secretField(words.token, draft, 'proxmox', draft.known.proxmox),
+      field(words.ca, source, 'ca', { placeholder: '/etc/usp-hub/pve-root-ca.pem' })];
+  }
+  const key = secretField(words.key, draft, 'values', draft.known.values);
+  key.querySelector('input').minLength = 16;
+  return [key];
+}
+
+function sourcesPart() {
+  const words = texts.setup;
+  const cards = draft.sources.map((source) => itemCard(source.name || words.newSource, () => drop(draft.sources, source),
+    field(words.shortName, source, 'name', { required: true, pattern: NAME, readOnly: !source.isNew }),
+    choice(words.type, Object.entries(words.types), source.type, (type) => { source.type = type; drawSetup(); }),
+    ...sourceFields(source), panelTicks(words.shownOn, source.shownOn)));
+  return setupPart(texts.valuesTab, words.sourcesNote, cards,
+    button(words.addSource, () => draft.sources.push({ name: '', type: 'nut', isNew: true, shownOn: new Set() })));
+}
+
+function otherPart() {
+  const words = texts.setup;
+  const languages = [...byId('language').options].map((option) => [option.value, option.textContent]);
+  const made = element('div', 'card item');
+  made.append(choice(words.language, languages, draft.language, (language) => { draft.language = language; }),
+    field(words.timezone, draft, 'timezone', { required: true, placeholder: 'Europe/Kyiv' }),
+    tick(words.copies, draft.settingsCopies, (isOn) => { draft.settingsCopies = isOn; }));
+  return setupPart(words.other, '', [made]);
+}
+
+/** Draws the parts that offer the panels to choose from. */
+function drawChoices() {
+  byId('setupChoices').replaceChildren(groupsPart(), calendarsPart(), sourcesPart());
+}
+
+/** Draws the form from the draft. */
+function drawSetup() {
+  if (!draft) return;
+  byId('setupPanels').replaceChildren(panelsPart());
+  drawChoices();
+  byId('setupOther').replaceChildren(otherPart());
+}
+
+/** Says what happens with the setup. */
+function setupNote(text, look = '') {
+  byId('setupNote').className = look;
+  byId('setupNote').textContent = text;
+}
+
+/** Asks the Hub; an answer that is not good becomes an error with its words. */
+async function askSetup(address, method, body, wait = TIMEOUT_MS) {
+  const headers = body ? { 'Content-Type': 'application/json' } : {};
+  const reply = await fetch(address, { method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(wait) });
+  if (!reply.ok) throw new Error((await reply.text()).trim(), { cause: reply.status });
+  return reply.status === 204 ? null : reply.json();
+}
+
+/** Adds the panels that the Hub finds in the home network. */
+async function findPanels() {
+  setupNote(texts.setup.searching);
+  try {
+    const found = await askSetup('api/find', 'POST', null, FIND_MS);
+    const fresh = found.filter(({ host }) => !draft.panels.some((panel) => panel.host === host));
+    for (const { host, name } of fresh) {
+      const isTaken = draft.panels.some((panel) => panel.name === name);
+      draft.panels.push({ name: name && !isTaken ? name.slice(0, 40) : host, host });
+    }
+    setupNote(texts.setup.found(fresh.length));
+  } catch (error) {
+    setupNote(`${texts.setup.notFound} ${error.message}`, 'bad');
+  }
+}
+
+/** Reads the setup once, when its part is opened. */
+async function readSetup() {
+  if (byId('setup').hidden || !data) return;
+  byId('setupOff').hidden = data.setup;
+  byId('setupForm').hidden = !data.setup;
+  if (!data.setup || draft) return;
+  try {
+    draft = makeDraft(await askSetup('api/setup', 'GET'));
+    drawSetup();
+  } catch (error) {
+    setupNote(`${texts.lost} ${error.message}`, 'bad');
+  }
+}
+
+/** Waits until the Hub runs with the new setup and reads it. */
+async function readNewSetup() {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await new Promise((resolve) => { setTimeout(resolve, 1000); });
+    try {
+      draft = makeDraft(await askSetup('api/setup', 'GET'));
+      return;
+    } catch (error) {
+      console.info('The Hub is starting again:', error);
+    }
+  }
+  throw new Error(texts.lost);
+}
+
+/** Sends the draft to the Hub. */
+async function saveSetup(event) {
+  event.preventDefault();
+  byId('setupSave').disabled = true;
+  setupNote(texts.setup.saving);
+  try {
+    await askSetup('api/setup', 'PUT', makeRequest());
+    await readNewSetup();
+    drawSetup();
+    setupNote(texts.setup.saved, 'good');
+  } catch (error) {
+    setupNote(error.cause === 409 ? texts.setup.changed : `${texts.setup.notSaved} ${error.message}`, 'bad');
+  }
+  byId('setupSave').disabled = false;
+}
+
+byId('setupForm').addEventListener('submit', saveSetup);
+document.addEventListener('part', readSetup);
+document.addEventListener('data', readSetup);
+document.addEventListener('language', drawSetup);
