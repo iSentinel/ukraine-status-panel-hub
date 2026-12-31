@@ -3,36 +3,56 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
 <title>USP Hub</title>
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<script src="menu.js" defer></script>
 <script src="texts.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
 <header>
+  <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect x="7" y="13" width="50" height="38" rx="6"/><path d="M15 38l8-8 7 4 7-12 7 6 6-8M24 51v6M40 51v6M20 57h8M36 57h8"/></svg>
+  <span id="dot" class="dot"></span>
   <h1>USP Hub</h1>
   <p id="summary" role="status"></p>
+  <select id="theme">
+    <option value="auto" data-text="themeAuto"></option>
+    <option value="light" data-text="themeLight"></option>
+    <option value="dark" data-text="themeDark"></option>
+  </select>
   <select id="language" aria-label="Language">
     <option value="uk">Українська</option>
     <option value="en">English</option>
     <option value="ru">Русский</option>
   </select>
 </header>
+<nav>
+  <a href="#state" data-icon="state"><span data-text="stateTab"></span></a>
+  <a href="#values" data-icon="values" id="valuesLink" hidden><span data-text="valuesTab"></span></a>
+  <a href="#events" data-icon="events"><span data-text="eventsTab"></span></a>
+</nav>
 <main>
   <p id="problem" class="problem" role="alert" hidden></p>
-  <section id="panels" class="cards"></section>
+  <section id="state">
+    <div id="tiles" class="cards"></div>
+    <h2 data-text="panelsTitle"></h2>
+    <div id="panels" class="cards"></div>
+  </section>
   <section id="values" hidden>
     <h2 data-text="valuesTitle"></h2>
     <div id="sources" class="cards"></div>
   </section>
-  <h2 data-text="eventsTitle"></h2>
-  <ul id="events"></ul>
+  <section id="events" hidden>
+    <div class="card">
+      <h2 data-text="eventsTitle"></h2>
+      <ul id="lines"></ul>
+    </div>
+  </section>
+  <footer>
+    <p data-text="alertNote"></p>
+    <p id="version"></p>
+  </footer>
 </main>
-<footer>
-  <p data-text="alertNote"></p>
-  <p id="version"></p>
-</footer>
 </body>
 </html>

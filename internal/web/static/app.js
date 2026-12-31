@@ -10,6 +10,7 @@ const LANGUAGE_KEY = 'usp-hub-language';
 let data = null; // the last good answer of the Hub
 let lost = false; // the Hub did not answer the last request
 let texts = TEXTS.uk;
+const opened = new Set(); // names of the panels whose details are open
 
 const byId = (id) => document.getElementById(id);
 
@@ -43,11 +44,8 @@ function sources(numbers, unit) {
     .map(([name, number]) => `${texts.sources[name] || name}: ${number}${unit}`).join(', ');
 }
 
-/** The alert line and its colour. */
-function alertRow(status) {
-  const look = { clear: 'good', active: 'bad', 'stale-active': 'warn' }[status.miniAlert] || '';
-  return [texts.alert, texts.alerts[status.miniAlert] || texts.unknown, look];
-}
+/** The words for an alert state. */
+const alertText = (state) => texts.alerts[state] || texts.alerts.unknown;
 
 /** The line about a newer version, or nothing when the firmware does not say. */
 function updateRow(status) {
@@ -56,22 +54,22 @@ function updateRow(status) {
   return [texts.update, status.miniUpdateError ? texts.unknown : texts.updateNone];
 }
 
-/** All lines of a card: name, value, colour. Unknown values have no line. */
+/** All lines of a card: name, value, colour. Unknown values have no line.
+    The fourth value marks a line for the details; with a colour it stays outside. */
 function rows(status) {
   const fails = sources(status.miniFails, '');
   const pauses = sources(status.miniPauses, ` ${texts.minutes}`);
   const fault = ['crash', 'frozen', 'after-crash', 'low-power', 'wifi-stuck'].includes(status.miniRestart);
   return [
-    alertRow(status),
     [texts.firmware, `${status.version} (${status.variant})`],
-    status.build && [texts.build, status.build.slice(0, 12)],
+    status.build && [texts.build, status.build.slice(0, 12), '', true],
     updateRow(status),
     [texts.uptime, duration(status.uptime)],
-    status.miniRestart && [texts.restart, texts.restarts[status.miniRestart] || status.miniRestart, fault ? 'warn' : ''],
+    status.miniRestart && [texts.restart, texts.restarts[status.miniRestart] || status.miniRestart, fault ? 'warn' : '', true],
     status.rssi !== null && [texts.signal, `${status.rssi} dBm`, status.rssi < WEAK_SIGNAL ? 'warn' : ''],
-    status.heap !== null && [texts.heap, kilobytes(status.heap)],
-    status.lowHeap !== null && [texts.lowHeap, kilobytes(status.lowHeap)],
-    fails && [texts.fails, fails],
+    status.heap !== null && [texts.heap, kilobytes(status.heap), '', true],
+    status.lowHeap !== null && [texts.lowHeap, kilobytes(status.lowHeap), '', true],
+    fails && [texts.fails, fails, '', true],
     pauses && [texts.pauses, pauses, 'warn'],
   ].filter(Boolean);
 }
@@ -90,7 +88,8 @@ function stateOf(panel) {
 /** The card of one panel. */
 function card(panel) {
   const isOld = lost || panel.reason;
-  const made = element('article', isOld ? 'card old' : 'card');
+  const alert = panel.status ? panel.status.miniAlert : 'unknown';
+  const made = element('article', `card ${isOld ? 'old' : alert === 'active' ? 'on' : ''}`.trim());
   const top = element('div', 'top');
   const [state, look] = stateOf(panel);
   top.append(element('h3', '', panel.name), element('span', `state ${look}`, state));
@@ -102,16 +101,35 @@ function card(panel) {
   address.append(link);
   made.append(top, address);
   if (panel.reason) made.append(element('p', look, texts[panel.reason]));
-  const list = element('dl');
-  if (isOld && panel.seen) list.append(element('dt', '', texts.seen), element('dd', '', moment(panel.seen)));
-  for (const [name, value, colour] of [...(panel.status ? rows(panel.status) : []), shownRow(panel)].filter(Boolean)) {
-    list.append(element('dt', '', name), element('dd', colour, value));
-  }
-  made.append(list);
+  if (!panel.status) return made;
+  made.append(element('p', 'big', alertText(alert)));
+  const lines = [isOld && [texts.seen, moment(panel.seen)], ...rows(panel.status), shownRow(panel)].filter(Boolean);
+  const isDetail = ([, , colour, detail]) => detail && !colour;
+  made.append(table(lines.filter((line) => !isDetail(line))), details(panel.name, lines.filter(isDetail)));
   return made;
 }
 
-/** What the Hub shows on the panel, and why the panel did not take it. */
+/** A list of names and values. */
+function table(lines) {
+  const list = element('dl');
+  for (const [name, value, colour] of lines) {
+    const line = element('div', 'kv');
+    line.append(element('dt', '', name), element('dd', colour, value));
+    list.append(line);
+  }
+  return list;
+}
+
+/** The part of a card that opens by a click; it stays open when the page is drawn again. */
+function details(name, lines) {
+  const made = element('details');
+  made.open = opened.has(name);
+  made.addEventListener('toggle', () => (made.open ? opened.add(name) : opened.delete(name)));
+  made.append(element('summary', '', texts.details), table(lines));
+  return made;
+}
+
+/** What the panel got from the Hub last, and why it did not take it. */
 function shownRow(panel) {
   if (!panel.shown) return null;
   const { source, reason } = panel.shown;
@@ -138,12 +156,53 @@ function sourceCard(source) {
     element('span', `state ${isFresh ? 'good' : ''}`, texts[state]));
   made.append(top, element('p', 'address', [source.name, source.screen?.status].filter(Boolean).join(' · ')));
   if (source.error) made.append(element('p', 'warn', source.error));
-  const list = element('dl');
-  for (const item of source.screen ? source.screen.items : []) {
-    list.append(element('dt', '', item.name), element('dd', { ok: 'good', warn: 'warn', bad: 'bad' }[item.st] || '', valueText(item)));
+  // The colour of an old value would say something about now.
+  const looks = isFresh ? { ok: 'good', warn: 'warn', bad: 'bad' } : {};
+  const lines = (source.screen ? source.screen.items : []).map((item) => [item.name, valueText(item), looks[item.st]]);
+  if (source.seen) lines.push([texts.seen, moment(source.seen)]);
+  made.append(table(lines));
+  return made;
+}
+
+/** One card of the overview; with a link it opens another part of the page. */
+function tile(picture, name, big, small, look, link) {
+  const made = element(link ? 'a' : 'div', `tile ${look}`.trim());
+  if (link) made.href = link;
+  const top = element('span', 'name', name);
+  top.prepend(icon(picture));
+  made.append(top, element('span', 'big', big), element('span', '', small));
+  return made;
+}
+
+const names = (panels) => panels.map((panel) => panel.name).join(', ');
+
+/** The alert of all panels: an alert of one counts, "no alert" needs a fresh answer of every panel. */
+function alertTile(panels) {
+  const known = panels.filter((panel) => panel.status && !panel.reason);
+  for (const state of ['active', 'stale-active']) {
+    const those = known.filter((panel) => panel.status.miniAlert === state);
+    if (those.length) return tile('alert', texts.alert, alertText(state), names(those), state === 'active' ? 'on' : 'old');
   }
-  if (source.seen) list.append(element('dt', '', texts.seen), element('dd', '', moment(source.seen)));
-  made.append(list);
+  const unclear = panels.filter((panel) => !known.includes(panel) || panel.status.miniAlert !== 'clear');
+  const isClear = panels.length > 0 && !unclear.length;
+  return tile('alert', texts.alert, alertText(isClear ? 'clear' : 'unknown'), names(unclear), isClear ? '' : 'old');
+}
+
+/** The cards at the top: panels, alert, values, the last event. */
+function tiles(panels) {
+  const online = panels.filter((panel) => panel.state === 'online').length;
+  const silent = panels.filter((panel) => panel.state === 'offline');
+  const made = [
+    tile('panels', texts.panelsTitle, lost ? texts.unknown : texts.summary(online, panels.length),
+      silent.length ? `${texts.offline}: ${names(silent)}` : '', lost ? 'old' : ''),
+    alertTile(panels),
+  ];
+  if (data.sources.length) {
+    const fresh = lost ? 0 : data.sources.filter((source) => source.fresh).length;
+    made.push(tile('values', texts.valuesTab, lost ? texts.unknown : texts.freshOf(fresh, data.sources.length), '', fresh ? '' : 'old', '#values'));
+  }
+  const last = data.events.at(-1);
+  if (last) made.push(tile('events', texts.lastEvent, `${last.panel} ${texts.events[last.kind]}`, moment(last.time), '', '#events'));
   return made;
 }
 
@@ -163,20 +222,31 @@ function eventLine(event) {
   return line;
 }
 
+/** The Hub without sources of values has no such line in the menu. */
+function showValuesLink(isShown) {
+  const link = byId('valuesLink');
+  if (link.hidden !== isShown) return;
+  link.hidden = !isShown;
+  openPart(); // the address may name this part
+}
+
 /** Draws everything from the last answer in the chosen language. */
 function draw() {
   for (const place of document.querySelectorAll('[data-text]')) place.textContent = texts[place.dataset.text];
+  byId('theme').ariaLabel = texts.theme;
   byId('problem').textContent = texts.lost;
   byId('problem').hidden = !lost;
+  byId('dot').className = `dot ${lost ? 'bad' : data ? 'good' : ''}`;
   if (!data) return;
   const panels = lost ? data.panels.map(withoutHub) : data.panels;
   const online = panels.filter((panel) => panel.state === 'online').length;
   byId('summary').textContent = lost ? '' : texts.summary(online, panels.length);
+  byId('tiles').replaceChildren(...tiles(panels));
   byId('panels').replaceChildren(...panels.map(card));
-  byId('values').hidden = !data.sources.length;
+  showValuesLink(data.sources.length > 0);
   byId('sources').replaceChildren(...data.sources.map(sourceCard));
   const lines = data.events.toReversed().map(eventLine);
-  byId('events').replaceChildren(...(lines.length ? lines : [element('li', '', texts.noEvents)]));
+  byId('lines').replaceChildren(...(lines.length ? lines : [element('li', '', texts.noEvents)]));
   byId('version').textContent = `USP Hub ${data.version}`;
 }
 

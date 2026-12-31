@@ -69,7 +69,8 @@ type Entry struct {
 	misses int           // failed requests in a row
 }
 
-// Shown says which values the Hub has sent to a panel last.
+// Shown says which values a panel took from the Hub last. It is no proof of
+// what is on the screen: a panel may drop them when alerts need the memory.
 type Shown struct {
 	Source string `json:"source"`
 	// Reason is empty while the panel has the values and they are fresh.

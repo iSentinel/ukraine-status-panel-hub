@@ -1,0 +1,53 @@
+// The menu, the pictures and the theme of the page, in the look of the page of USP Mini.
+'use strict';
+
+const THEME_KEY = 'usp-hub-theme';
+
+// Lines in a square of 24 x 24, the same pictures as on the page of USP Mini.
+const ICONS = {
+  state: 'M3 12h4l3-8 4 16 3-8h4',
+  panels: 'M3 4h18v12H3zM8 20h8',
+  alert: 'M12 3l9 17H3zM12 10v4M12 17h0',
+  values: 'M4 19V9M10 19V5M16 19v-7M22 19H2',
+  events: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2',
+};
+
+/** Makes the picture with this name. */
+function icon(name) {
+  const space = 'http://www.w3.org/2000/svg';
+  const picture = document.createElementNS(space, 'svg');
+  const line = document.createElementNS(space, 'path');
+  picture.setAttribute('viewBox', '0 0 24 24');
+  picture.setAttribute('aria-hidden', 'true');
+  line.setAttribute('d', ICONS[name]);
+  picture.append(line);
+  return picture;
+}
+
+/** Shows the part of the page that the address names, such as #events. */
+function openPart() {
+  const links = [...document.querySelectorAll('nav a')];
+  const chosen = links.find((link) => link.hash === location.hash && !link.hidden) || links[0];
+  for (const link of links) {
+    document.querySelector(link.hash).hidden = link !== chosen;
+    if (link === chosen) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  window.scrollTo(0, 0);
+}
+
+/** Uses the theme and remembers it in this browser; "auto" follows the device. */
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem(THEME_KEY, theme);
+}
+
+for (const link of document.querySelectorAll('nav a')) link.prepend(icon(link.dataset.icon));
+window.addEventListener('hashchange', openPart);
+openPart();
+
+const themes = document.getElementById('theme');
+themes.value = localStorage.getItem(THEME_KEY) || 'auto';
+if (!themes.value) themes.value = 'auto'; // an unknown name was kept
+setTheme(themes.value);
+themes.addEventListener('change', () => setTheme(themes.value));

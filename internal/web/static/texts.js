@@ -4,6 +4,9 @@
 'use strict';
 const TEXTS = {
   uk: {
+    stateTab: 'Стан', panelsTitle: 'Кубики', valuesTab: 'Значення', eventsTab: 'Події', details: 'Докладно', lastEvent: 'Остання подія',
+    freshOf: (n, all) => `Свіжих ${n} з ${all}`,
+    theme: 'Тема сторінки', themeAuto: 'Як на пристрої', themeLight: 'Світла тема', themeDark: 'Темна тема',
     summary: (n, all) => `На зв'язку ${n} з ${all}`,
     waiting: 'Перше опитування…', online: "На зв'язку", offline: 'Немає відповіді', missed: 'Не відповів на останній запит',
     'no-answer': 'Кубик не відповідає. Перевірте живлення, Wi-Fi та IP-адресу.',
@@ -14,7 +17,7 @@ const TEXTS = {
     uptime: 'Працює', restart: 'Причина запуску', signal: 'Сигнал Wi-Fi', heap: 'Вільна пам\'ять',
     lowHeap: 'Найменше з запуску', fails: 'Невдалі запити', pauses: 'Зараз не відповідають',
     unknown: 'невідомо', updateNone: 'немає', kb: 'КБ', minutes: 'хв', hours: 'год', days: 'дн',
-    alerts: { clear: 'немає', active: 'ТРИВОГА', 'stale-active': 'була тривога, даних немає' },
+    alerts: { clear: 'Тривоги немає', active: 'ТРИВОГА', 'stale-active': 'Була тривога, даних немає', unknown: 'Про тривогу невідомо' },
     restarts: {
       restart: 'перезапуск', power: 'увімкнули живлення', 'low-power': 'просіла напруга живлення',
       crash: 'збій програми', frozen: 'панель зависла', button: 'перезапуск зі сторінки',
@@ -28,7 +31,7 @@ const TEXTS = {
       fuel: 'ціни на пальне', sports: 'спорт', update: 'перевірка оновлень', backup: 'запасний графік світла',
     },
     valuesTitle: 'Значення для екрана «Домашній сервер»',
-    shows: 'Показує з Hub',
+    shows: 'Останнє від Hub',
     noValues: 'ще немає даних',
     oldValues: 'дані застаріли',
     freshValues: 'дані свіжі',
@@ -44,6 +47,9 @@ const TEXTS = {
     lost: 'Hub не відповідає. Дані на сторінці можуть бути застарілими.',
   },
   en: {
+    stateTab: 'Status', panelsTitle: 'Panels', valuesTab: 'Values', eventsTab: 'Events', details: 'Details', lastEvent: 'Last event',
+    freshOf: (n, all) => `${n} of ${all} fresh`,
+    theme: 'Page theme', themeAuto: 'As on this device', themeLight: 'Light theme', themeDark: 'Dark theme',
     summary: (n, all) => `${n} of ${all} online`,
     waiting: 'First request…', online: 'Online', offline: 'No answer', missed: 'Missed the last request',
     'no-answer': 'The panel does not answer. Check its power, Wi-Fi and IP address.',
@@ -54,7 +60,7 @@ const TEXTS = {
     uptime: 'Running', restart: 'Why it started', signal: 'Wi-Fi signal', heap: 'Free memory',
     lowHeap: 'Lowest since start', fails: 'Failed requests', pauses: 'Do not answer now',
     unknown: 'not known', updateNone: 'none', kb: 'KB', minutes: 'min', hours: 'h', days: 'd',
-    alerts: { clear: 'no', active: 'ALERT', 'stale-active': 'was on, no data now' },
+    alerts: { clear: 'No alert', active: 'ALERT', 'stale-active': 'Was on, no data now', unknown: 'Alert not known' },
     restarts: {
       restart: 'restart', power: 'power was switched on', 'low-power': 'supply voltage dropped',
       crash: 'program error', frozen: 'the panel froze', button: 'restart from its page',
@@ -68,7 +74,7 @@ const TEXTS = {
       fuel: 'fuel prices', sports: 'sport', update: 'update check', backup: 'backup power schedule',
     },
     valuesTitle: 'Values for the "Home server" screen',
-    shows: 'Shows from the Hub',
+    shows: 'Last from the Hub',
     noValues: 'no data yet',
     oldValues: 'old data',
     freshValues: 'fresh data',
@@ -84,6 +90,9 @@ const TEXTS = {
     lost: 'The Hub does not answer. The page may show old data.',
   },
   ru: {
+    stateTab: 'Состояние', panelsTitle: 'Кубики', valuesTab: 'Значения', eventsTab: 'События', details: 'Подробно', lastEvent: 'Последнее событие',
+    freshOf: (n, all) => `Свежих ${n} из ${all}`,
+    theme: 'Тема страницы', themeAuto: 'Как на устройстве', themeLight: 'Светлая тема', themeDark: 'Тёмная тема',
     summary: (n, all) => `На связи ${n} из ${all}`,
     waiting: 'Первый опрос…', online: 'На связи', offline: 'Нет ответа', missed: 'Не ответил на последний запрос',
     'no-answer': 'Кубик не отвечает. Проверьте питание, Wi-Fi и IP-адрес.',
@@ -94,7 +103,7 @@ const TEXTS = {
     uptime: 'Работает', restart: 'Причина запуска', signal: 'Сигнал Wi-Fi', heap: 'Свободная память',
     lowHeap: 'Минимум с запуска', fails: 'Неудачные запросы', pauses: 'Сейчас не отвечают',
     unknown: 'неизвестно', updateNone: 'нет', kb: 'КБ', minutes: 'мин', hours: 'ч', days: 'дн',
-    alerts: { clear: 'нет', active: 'ТРЕВОГА', 'stale-active': 'была тревога, данных нет' },
+    alerts: { clear: 'Тревоги нет', active: 'ТРЕВОГА', 'stale-active': 'Была тревога, данных нет', unknown: 'О тревоге неизвестно' },
     restarts: {
       restart: 'перезапуск', power: 'включили питание', 'low-power': 'просело напряжение питания',
       crash: 'сбой программы', frozen: 'панель зависла', button: 'перезапуск со страницы',
@@ -108,7 +117,7 @@ const TEXTS = {
       fuel: 'цены на топливо', sports: 'спорт', update: 'проверка обновлений', backup: 'запасной график света',
     },
     valuesTitle: 'Значения для экрана «Домашний сервер»',
-    shows: 'Показывает из Hub',
+    shows: 'Последнее от Hub',
     noValues: 'данных ещё нет',
     oldValues: 'данные устарели',
     freshValues: 'данные свежие',
