@@ -45,10 +45,58 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// TestFieldLimits follows the rules of a panel (src/MiniWidget.h of USP Mini).
+func TestFieldLimits(t *testing.T) {
+	parse := func(fields, item string) error {
+		_, err := Parse(fmt.Appendf(nil, `{"title":"a"%s,"items":[%s]}`, fields, item))
+		return err
+	}
+	const good = `{"name":"a","v":1}`
+	long := func(size int) string { return `"` + strings.Repeat("a", size) + `"` }
+	for _, fields := range []string{`,"schema":1`, `,"keep":3600,"sec":5`, `,"layout":"new"`, `,"status":` + long(32)} {
+		if err := parse(fields, good); err != nil {
+			t.Errorf("%s: %v", fields, err)
+		}
+	}
+	for _, fields := range []string{`,"schema":2`, `,"schema":0`, `,"ttl":0`, `,"keep":3601`, `,"keep":-1`,
+		`,"sec":4`, `,"sec":0`, `,"sec":301`, `,"layout":1`, `,"status":` + long(33), `,"status":"a\nb"`} {
+		if parse(fields, good) == nil {
+			t.Errorf("%s: taken", fields)
+		}
+	}
+	for _, item := range []string{`"name":"a","v":null`, `"name":` + long(24) + `,"v":` + long(16) + `,"u":` + long(12),
+		`"name":"a","v":-999999999.5,"d":2,"lo":1,"hi":1,"st":"bad"`} {
+		if err := parse("", "{"+item+"}"); err != nil {
+			t.Errorf("%s: %v", item, err)
+		}
+	}
+	for _, item := range []string{`"name":"a"`, `"v":1`, `"name":"","v":1`, `"name":` + long(25) + `,"v":1`,
+		`"name":"a","v":""`, `"name":"a","v":` + long(17), `"name":"a","v":1e9`, `"name":"a","v":true`,
+		`"name":"a","v":1,"u":` + long(13), `"name":"a","v":1,"d":3`, `"name":"a","v":1,"d":-1`,
+		`"name":"a","v":1,"lo":2,"hi":1`, `"name":"a","v":1,"st":"red"`} {
+		if parse("", "{"+item+"}") == nil {
+			t.Errorf("%s: taken", item)
+		}
+	}
+}
+
 // shown asks the board for the next source of the panel.
 func shown(b *Board, seconds int) string {
-	name, _ := b.Next("Kitchen", start.Add(time.Duration(seconds)*time.Second))
-	return name
+	return b.Next("Kitchen", start.Add(time.Duration(seconds)*time.Second)).Source
+}
+
+// TestBadValuesKeepTheGoodOnes goes the way of POST /api/values/NAME.
+func TestBadValuesKeepTheGoodOnes(t *testing.T) {
+	b := NewBoard([]string{"a"}, nil)
+	_ = b.Put("a", simple("good", 180), start)
+	bad := simple("bad", 180)
+	bad.Items[0].Name = ""
+	if b.Put("a", bad, start) == nil {
+		t.Error("a value without a name was taken")
+	}
+	if got := b.Snapshot(start)[0].Screen.Title; got != "good" {
+		t.Errorf("the page shows %q", got)
+	}
 }
 
 func TestSourcesTakeTurns(t *testing.T) {
@@ -65,7 +113,7 @@ func TestSourcesTakeTurns(t *testing.T) {
 	if got != "aba" { // c is not for this panel, d has no values
 		t.Errorf("order %q", got)
 	}
-	if name, _ := b.Next("Office", start); name != "" {
+	if b.Next("Office", start).Source != "" {
 		t.Error("a panel that is not named gets nothing")
 	}
 }
@@ -90,10 +138,10 @@ func TestOldValues(t *testing.T) {
 	b := NewBoard([]string{"a"}, map[string][]string{"Kitchen": {"a"}})
 	_ = b.Put("a", simple("a", 180), start)
 	b.Fail("a", errors.New("no answer"))
-	_, body := b.Next("Kitchen", start.Add(100*time.Second))
+	turn := b.Next("Kitchen", start.Add(100*time.Second))
 	var sent Screen
-	if err := json.Unmarshal(body, &sent); err != nil || sent.TTL != 80 {
-		t.Errorf("the panel must get the time that is left: %s", body)
+	if err := json.Unmarshal(turn.Body, &sent); err != nil || sent.TTL != 80 || turn.Fresh != 80*time.Second {
+		t.Errorf("the panel must get the time that is left: %s", turn.Body)
 	}
 	if shown(b, 175) != "" {
 		t.Error("values that are too old were sent")

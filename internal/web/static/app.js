@@ -78,7 +78,7 @@ function rows(status) {
 
 /** A panel as it is shown while the Hub is silent: nothing is known about now. */
 function withoutHub(panel) {
-  return { ...panel, state: 'unknown', status: panel.status && { ...panel.status, miniAlert: 'unknown' } };
+  return { ...panel, state: 'unknown', shown: panel.shown && { ...panel.shown, reason: 'unknown' }, status: panel.status && { ...panel.status, miniAlert: 'unknown' } };
 }
 
 /** The word for the state of a panel and its colour. */
@@ -116,8 +116,8 @@ function shownRow(panel) {
   if (!panel.shown) return null;
   const { source, reason } = panel.shown;
   if (!reason) return [texts.shows, source, ''];
-  // "refused" has a text of its own for requests of the state.
-  return [texts.shows, `${source}: ${texts[reason === 'refused' ? 'notTaken' : reason]}`, 'warn'];
+  const text = texts.shownReasons[reason] || texts[reason];
+  return [texts.shows, `${source}: ${text}`, 'warn'];
 }
 
 /** One value of a source as a text; a value that is not known is a dash. */

@@ -68,10 +68,17 @@ func (b *Board) Fail(name string, err error) {
 	source.Error = err.Error()
 }
 
-// Next gives the text that a panel shows now and the name of its source.
-// The sources take turns, but an urgent one is shown alone. The name is
-// empty when there is nothing fresh to show.
-func (b *Board) Next(panel string, now time.Time) (string, []byte) {
+// Turn is what a panel shows next.
+type Turn struct {
+	Source string        // the name of the source, or "" for nothing
+	Body   []byte        // the text for the panel
+	Fresh  time.Duration // how long the values are fresh from now on
+	Keep   time.Duration // how long the panel then shows them as old ones
+}
+
+// Next chooses what a panel shows now. The sources take turns, but an
+// urgent one is shown alone.
+func (b *Board) Next(panel string, now time.Time) Turn {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var fresh []*Source
@@ -87,7 +94,7 @@ func (b *Board) Next(panel string, now time.Time) (string, []byte) {
 		fresh = append(fresh, source)
 	}
 	if len(fresh) == 0 {
-		return "", nil
+		return Turn{}
 	}
 	chosen := after(fresh, b.last[panel])
 	b.last[panel] = chosen.Name
@@ -96,9 +103,9 @@ func (b *Board) Next(panel string, now time.Time) (string, []byte) {
 	body, err := screen.encode()
 	if err != nil { // cannot happen: Put has checked a longer text
 		slog.Error("the values were not sent", "source", chosen.Name, "error", err)
-		return "", nil
+		return Turn{}
 	}
-	return chosen.Name, body
+	return Turn{chosen.Name, body, time.Duration(screen.TTL) * time.Second, time.Duration(screen.Keep) * time.Second}
 }
 
 // Snapshot returns a copy of all sources for the page.

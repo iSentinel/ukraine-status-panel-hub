@@ -87,7 +87,7 @@ for "not known". `ttl` says for how many seconds the values are fresh, 10 to 360
 | Answer | Meaning |
 |---|---|
 | 204 | taken |
-| 400 | the text is wrong, the answer says where |
+| 400 | the text is wrong, the answer says where; the last good values stay |
 | 401 | the key is wrong or missing |
 | 404 | `panels.json` has no source of the type `values` with this name |
 | 413 | the text is too long |

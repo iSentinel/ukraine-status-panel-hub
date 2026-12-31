@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
@@ -17,7 +18,7 @@ const testKey = "0123456789abcdef"
 // fixed is a fleet that never changes.
 type fixed struct{}
 
-func (fixed) Snapshot() ([]fleet.Entry, []fleet.Event) {
+func (fixed) Snapshot(time.Time) ([]fleet.Entry, []fleet.Event) {
 	return []fleet.Entry{{Name: "Kitchen", State: fleet.Waiting}}, []fleet.Event{}
 }
 

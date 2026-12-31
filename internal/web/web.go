@@ -33,7 +33,7 @@ var homeSuffixes = []string{
 
 // Fleet is the source of the data. fleet.Fleet is the real one.
 type Fleet interface {
-	Snapshot() ([]fleet.Entry, []fleet.Event)
+	Snapshot(now time.Time) ([]fleet.Entry, []fleet.Event)
 }
 
 // Board is the source and the place of the values. values.Board is the real one.
@@ -69,9 +69,9 @@ func Handler(source Fleet, board Board, options Options) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(static))
 	mux.HandleFunc("GET /api/panels", func(w http.ResponseWriter, _ *http.Request) {
-		panels, events := source.Snapshot()
-		w.Header().Set("Content-Type", "application/json")
 		now := time.Now()
+		panels, events := source.Snapshot(now)
+		w.Header().Set("Content-Type", "application/json")
 		reply := answer{options.Version, now, panels, events, board.Snapshot(now)}
 		if err := json.NewEncoder(w).Encode(reply); err != nil {
 			slog.Debug("the reply was not sent", "error", err)

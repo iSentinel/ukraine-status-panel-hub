@@ -23,7 +23,7 @@ const reply = {
     { name: 'Kitchen', host: '192.168.1.50', state: 'online', reason: '', seen: now, status, shown: { source: 'limits', reason: 'off' } },
     { name: EVIL, host: '192.168.1.51', state: 'offline', reason: 'login', seen: now, status: old },
     { name: 'New', host: '192.168.1.52', state: 'waiting', reason: '', seen: null, status: null },
-    { name: 'Missed', host: '192.168.1.53', state: 'online', reason: 'no-answer', seen: now, status: old },
+    { name: 'Missed', host: '192.168.1.53', state: 'online', reason: 'no-answer', seen: now, status: old, shown: { source: 'pve', reason: 'old' } },
   ],
   sources: [
     { name: 'limits', seen: now, fresh: true, error: '', screen: { title: EVIL, status: 'On battery', items: [
@@ -71,6 +71,7 @@ async function checkEnglish(page) {
   assert.ok(sources[1].includes('no data yet') && sources[1].includes('no route'));
   assert.ok(!/undefined|null|NaN/.test(cards.join() + sources.join()), cards.join() + sources.join());
   assert.ok(cards[2].includes('First request'));
+  assert.ok(cards[3].includes('pve: old data'), cards[3]);
   assert.ok(cards[3].includes('Missed the last request') && !cards[3].includes('ALERT'));
   assert.equal(await page.innerText('#summary'), '2 of 4 online');
   assert.ok((await page.locator('#events li').first().innerText()).includes('stopped answering'), 'the newest event is first');
@@ -105,6 +106,7 @@ async function checkLostHub(page, hub) {
     assert.equal(await first.locator('.state').innerText(), unknown);
     assert.equal(await first.locator('dd').nth(1).innerText(), unknown, 'the alert, after the time of the last answer');
     assert.ok((await first.innerText()).includes('0.6.2'), 'the other values stay');
+    assert.ok((await first.innerText()).includes(`limits: ${unknown}`), 'what it shows is not known either');
   }
   hub.alive = true;
   await page.clock.runFor(11000);

@@ -12,6 +12,7 @@ import (
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
 
 const (
@@ -71,8 +72,18 @@ type Entry struct {
 // Shown says which values the Hub has sent to a panel last.
 type Shown struct {
 	Source string `json:"source"`
-	Reason string `json:"reason"` // why the panel did not take them, or ""
+	// Reason is empty while the panel has the values and they are fresh.
+	// Otherwise: why it did not take them, or shownOld, or shownUnknown.
+	Reason string `json:"reason"`
+
+	freshUntil, end time.Time // then they are old; then they are gone
 }
+
+// Reasons of Shown that are not failures.
+const (
+	shownOld     = "old"     // too old, the panel shows them in grey
+	shownUnknown = "unknown" // the panel restarted or did not answer since
+)
 
 // Client talks to one panel. panel.Client is the real one.
 type Client interface {
@@ -82,7 +93,7 @@ type Client interface {
 
 // Board says what a panel shows now. values.Board is the real one.
 type Board interface {
-	Next(panel string, now time.Time) (source string, body []byte)
+	Next(panel string, now time.Time) values.Turn
 }
 
 // Fleet is the list of panels with their states.
@@ -143,14 +154,16 @@ func (f *Fleet) watch(ctx context.Context, index int) {
 // of the same loop, so a panel never gets two requests at a time.
 func (f *Fleet) show(ctx context.Context, index int) {
 	target := f.panels[index]
-	source, body := f.board.Next(target.Name, time.Now())
-	if source == "" {
+	now := time.Now()
+	turn := f.board.Next(target.Name, now)
+	if turn.Source == "" {
 		return
 	}
-	shown := &Shown{Source: source}
-	if err := f.client.Show(ctx, target, body); err != nil {
+	freshUntil := now.Add(turn.Fresh)
+	shown := &Shown{Source: turn.Source, freshUntil: freshUntil, end: freshUntil.Add(turn.Keep)}
+	if err := f.client.Show(ctx, target, turn.Body); err != nil {
 		shown.Reason = reasonOf(err)
-		slog.Debug("values not taken", "panel", target.Name, "source", source, "error", err)
+		slog.Debug("values not taken", "panel", target.Name, "source", turn.Source, "error", err)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -168,6 +181,7 @@ func (f *Fleet) answered(index int, status panel.Status, now time.Time) {
 	if old := entry.Status; old != nil {
 		if hasRestarted(*old, status, now.Sub(*entry.Seen)) {
 			f.note(now, entry.Name, Restarted, status.Restart)
+			entry.Shown = nil // a panel keeps no values over a restart
 		}
 		if old.Version != status.Version || old.Build != status.Build {
 			f.note(now, entry.Name, NewFirmware, status.Version)
@@ -185,6 +199,11 @@ func (f *Fleet) failed(index int, err error, now time.Time) {
 	entry := &f.entries[index]
 	entry.Reason = reasonOf(err)
 	entry.misses++
+	if entry.Shown != nil && entry.Shown.Reason == "" {
+		old := *entry.Shown // a copy, as with the status below
+		old.Reason = shownUnknown
+		entry.Shown = &old
+	}
 	if entry.Status != nil {
 		old := *entry.Status // a copy: the page may be reading the first one
 		old.Alert = "unknown"
@@ -207,10 +226,26 @@ func (f *Fleet) note(now time.Time, name string, kind EventKind, detail string) 
 }
 
 // Snapshot returns copies of the panels and of the events, the oldest first.
-func (f *Fleet) Snapshot() ([]Entry, []Event) {
+func (f *Fleet) Snapshot(now time.Time) ([]Entry, []Event) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	return append([]Entry{}, f.entries...), append([]Event{}, f.events...)
+	entries := append([]Entry{}, f.entries...)
+	for i := range entries {
+		entries[i].Shown = entries[i].Shown.at(now)
+	}
+	return entries, append([]Event{}, f.events...)
+}
+
+// at tells what has become of the values by now: nothing after their end.
+func (s *Shown) at(now time.Time) *Shown {
+	if s == nil || !now.Before(s.end) {
+		return nil
+	}
+	aged := *s
+	if aged.Reason == "" && !now.Before(s.freshUntil) {
+		aged.Reason = shownOld
+	}
+	return &aged
 }
 
 // hasRestarted compares two answers of a panel that are `between` apart.
