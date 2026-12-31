@@ -181,6 +181,13 @@ func (f *Fleet) watch(ctx context.Context, g *group) {
 				}
 			})
 			f.shareSettings(ctx, g)
+			if g.turnNow {
+				// New settings: do not wait for the next minute. Then once more:
+				// a turn that begins with a request shows the next request
+				// already a small difference between the clocks.
+				f.turnTogether(ctx, g)
+				g.turnNow = true
+			}
 		}
 		select {
 		case <-ctx.Done():
