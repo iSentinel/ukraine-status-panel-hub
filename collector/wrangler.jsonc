@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "usp-collector",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // No request logs: they would hold the internet address of the sender.
+  "observability": { "enabled": false },
+  // Once an hour: daily totals, old reports, panels that fell silent.
+  "triggers": { "crons": ["17 * * * *"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "usp-collector", "migrations_dir": "migrations" }
+  ]
+}

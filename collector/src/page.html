@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Диагностика кубиков</title>
+<style>
+:root{color-scheme:light dark;--line:light-dark(#d8dde3,#39414b);--soft:light-dark(#5b6673,#9aa6b4);
+ --bad:light-dark(#b3261e,#ff8a80);--mark:light-dark(#1f5fbf,#7fb0ff);--row:light-dark(#f3f6f9,#1d232a)}
+body{font:16px/1.45 system-ui,sans-serif;margin:0 auto;max-width:1100px;padding:16px}
+h1{font-size:22px}h2{font-size:18px;margin:28px 0 8px}
+.soft{color:var(--soft)}.bad{color:var(--bad);font-weight:600}
+.wide{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--soft);font-weight:500}
+button{font:inherit;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--row);color:inherit;cursor:pointer}
+button.link{border:0;background:none;padding:0;color:var(--mark);text-decoration:underline}
+svg{width:100%;height:120px;display:block}
+svg polyline{fill:none;stroke:var(--mark);stroke-width:1.5;vector-effect:non-scaling-stroke}
+pre{background:var(--row);padding:12px;border-radius:8px;overflow:auto;max-height:420px;font-size:13px}
+</style>
+</head>
+<body>
+<h1>Диагностика кубиков</h1>
+<p id="note" class="soft" role="status">Загрузка…</p>
+<main id="main"></main>
+<script>
+"use strict";
+const main = document.getElementById("main"), note = document.getElementById("note");
+const SILENT_SEC = 3600;    // four reports in a row did not come
+const time = new Intl.DateTimeFormat("ru", {timeZone: "Europe/Kyiv", dateStyle: "short", timeStyle: "short"});
+const when = (at) => time.format(at * 1000);
+
+/** Make an element. Texts go in as text, never as HTML. */
+function make(tag, options = {}, ...children) {
+  const element = Object.assign(document.createElement(tag), options);
+  element.append(...children);
+  return element;
+}
+
+/** A table. A cell is a text, an element, or {text, bad} for a value that needs attention. */
+function table(names, rows) {
+  const cell = (v) => v instanceof Node ? make("td", {}, v)
+    : make("td", {className: v?.bad ? "bad" : ""}, String(v?.text ?? v ?? "—"));
+  return make("div", {className: "wide"}, make("table", {},
+    make("thead", {}, make("tr", {}, ...names.map((n) => make("th", {scope: "col"}, n)))),
+    make("tbody", {}, ...rows.map((r) => make("tr", {}, ...r.map(cell))))));
+}
+
+/** A line over time with its lowest and highest value in words. */
+function graph(title, points, name) {
+  const values = points.map((p) => p[name]);
+  const low = values.reduce((a, b) => Math.min(a, b)), high = values.reduce((a, b) => Math.max(a, b));
+  const from = points[0].at, span = points.at(-1).at - from || 1;
+  const line = points.map((p) =>
+    `${1000 * (p.at - from) / span},${110 - 100 * (p[name] - low) / (high - low || 1)}`).join(" ");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+  svg.setAttribute("viewBox", "0 0 1000 120");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("points", line);
+  svg.append(path);
+  return make("section", {}, make("h2", {}, title),
+    make("p", {className: "soft"}, `От ${low} до ${high}, ${when(from)} – ${when(points.at(-1).at)}`), svg);
+}
+
+async function ask(path, options) {
+  const answer = await fetch(path, options);
+  if (!answer.ok) throw new Error("ответ " + answer.status);
+  return answer.status === 204 ? null : answer.json();
+}
+
+async function showAll() {
+  const {now, panels} = await ask("/api/panels");
+  panels.sort((a, b) => b.report_at - a.report_at);
+  const silent = panels.filter((p) => now - p.report_at > SILENT_SEC).length;
+  note.textContent = panels.length
+    ? `Кубиков: ${panels.length}, молчат больше часа: ${silent}. Время киевское, счётчики за 24 часа.`
+    : "Отчётов ещё нет.";
+  main.replaceChildren(table(
+    ["Кубик", "Модель", "Версия", "Последний отчёт", "Запуски", "Сбои", "Потери Wi-Fi", "Мин. память", "Сигнал"],
+    panels.map((p) => [
+      make("button", {className: "link", onclick: () => { location.hash = p.id; }}, p.id.slice(0, 8).toUpperCase()),
+      p.last.model, p.last.fw, {text: when(p.report_at), bad: now - p.report_at > SILENT_SEC},
+      p.day?.starts, {text: p.day?.crashes, bad: p.day?.crashes > 0}, p.day?.drops, p.day?.low,
+      `${p.last.wifi.rssi} дБм`])));
+}
+
+async function removePanel(id) {
+  if (!confirm("Удалить кубик и все его отчёты? Вернуть их нельзя.")) return;
+  await ask(`/api/panels/${id}/delete`, {method: "POST", headers: {"Content-Type": "application/json"}});
+  location.hash = "";
+}
+
+async function showOne(id) {
+  const {points, reports, days} = await ask(`/api/panels/${id}`);
+  note.textContent = `Кубик ${id.slice(0, 8).toUpperCase()}. Время киевское.`;
+  const parts = [make("p", {}, make("button", {onclick: () => { location.hash = ""; }}, "Все кубики"), " ",
+    make("button", {onclick: () => guard(() => removePanel(id))}, "Удалить данные"))];
+  if (points.length) parts.push(
+    graph("Наименьшая свободная память, байт", points, "low"),
+    graph("Сигнал Wi-Fi, дБм", points, "rssi"),
+    graph("Потери Wi-Fi за отчёт", points, "drops"),
+    graph("Сбои за отчёт", points, "crashes"));
+  if (days.length) parts.push(make("h2", {}, "По дням"), table(
+    ["День", "Отчёты", "Запуски", "Сбои", "Потери Wi-Fi", "Проверки тревог", "Успешные", "Мин. память", "Сигнал"],
+    days.map((d) => [d.day, d.reports, d.starts, {text: d.crashes, bad: d.crashes > 0}, d.drops, d.checks,
+      d.good, d.low_heap, d.rssi])));
+  if (reports.length) parts.push(make("h2", {}, "Последние отчёты"),
+    make("pre", {tabIndex: 0}, reports.map((r) => `${when(r.at)}\n${JSON.stringify(r)}`).join("\n\n")));
+  main.replaceChildren(...parts);
+}
+
+/** Run a step and say in words when it failed. */
+async function guard(step) {
+  try { await step(); } catch (error) { note.textContent = "Не получилось: " + error.message; }
+}
+const show = () => guard(() => /^#[0-9a-f]{32}$/.test(location.hash) ? showOne(location.hash.slice(1)) : showAll());
+addEventListener("hashchange", show);
+show();
+</script>
+</body>
+</html>
