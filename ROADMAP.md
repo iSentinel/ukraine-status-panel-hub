@@ -29,6 +29,6 @@ Fetch official release manifests and binaries once; verify signed manifest and S
 - HUB-03 weather/currency offload, per-provider failover and alert priority.
 - HUB-04 HA/direct device adapters and energy widgets.
 - HUB-05 signed OTA catalog, compatibility tests, canary/rollback.
-- HUB-06 remaining providers, profile management, declarative widgets.
+- HUB-06 remaining providers, profile management, declarative widgets. AI limits: `tools/ai_limits_to_panel.py` works without the server until then ([docs/AI_LIMITS.md](docs/AI_LIMITS.md)).
 - HUB-07 24h/72h soak on Ultra/SDC2/other variants, network/power failure injection, router tests.
 Proposed gates: no regressions in standalone builds or alert timing, preserve existing OTA reserve and Wi-Fi heap guards; measure heap/maxblock/loop latency/reconnects before and after; LAN push p95 <250ms after Hub receives data, 10/50 simulated panels, zero watchdog resets during soak. Resource budgets and deployment commands must be verified before publishing. Concept only, no firmware or deployment changes yet.
