@@ -55,6 +55,7 @@ func TestSettingsAreCopiedOnceADay(t *testing.T) {
 			{"soon after a failure", time.Minute, "clear", nil, nil, 0, "no-answer"},
 			{"an hour after a failure", time.Hour, "clear", nil, errors.New("disk full"), 1, "not-written"},
 			{"other device", time.Hour, "clear", nil, copies.ErrNotSettings, 1, "bad-answer"},
+			{"a password inside", time.Hour, "clear", nil, copies.ErrSecret, 1, "has-secret"},
 			{"good again", time.Hour, "clear", nil, nil, 1, ""},
 		} {
 			time.Sleep(step.after)
@@ -68,7 +69,7 @@ func TestSettingsAreCopiedOnceADay(t *testing.T) {
 				t.Errorf("%s: asked %d times, reason %q", step.name, client.asked, reason)
 			}
 		}
-		if store.saved != 4 {
+		if store.saved != 5 {
 			t.Errorf("saved %d times", store.saved)
 		}
 	})

@@ -18,7 +18,10 @@ wrong change, a factory reset or when a panel is replaced.
 
 2. The Hub needs a folder for its data, the option `-data`. The service for
    Debian and `compose.yaml` of this repository have it already.
-3. Start the Hub again. The first copies are there after a minute.
+3. Set the password of the page, `USP_HUB_PASSWORD`: a copy holds the names of
+   your Wi-Fi networks and your weather place. Without a password the Hub does
+   not start with this line.
+4. Start the Hub again. The first copies are there after a minute.
 
 ## Put settings back
 
@@ -41,9 +44,8 @@ them again: Wi-Fi, page password, SvitloBot, MQTT, alert server.
   whether there is one, the copy waits.
 - After a failure the Hub tries again an hour later. The page says why there is
   no copy.
-- A copy holds the names of your Wi-Fi networks and your weather place. Whoever
-  can open the page of the Hub can download it. Set `USP_HUB_PASSWORD` when
-  that is not wanted.
+- The Hub checks every answer. It saves only the whole settings of USP Mini
+  0.5.4 or newer, and nothing when it finds a password or a key inside.
 - The files are in the folder `settings` inside the data folder, with one folder
   for each panel. A panel with a new name in `panels.json` gets a new folder;
   the old one stays until you delete it.

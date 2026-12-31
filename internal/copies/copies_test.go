@@ -1,19 +1,29 @@
 package copies
 
 import (
+	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
 
 var noon = time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 
-// settings is a short answer of a panel.
+// export is the answer of the real settings code of USP Mini (main of
+// December 2026, GET /api/export of its screen simulator).
+//
+//go:embed testdata/export.json
+var export string
+
+// settings is an answer of a panel with this brightness.
 func settings(brightness int) []byte {
-	return fmt.Appendf(nil, `{"hostname":"usp","brightness":%d,"clock":{"miniScreens":1}}`, brightness)
+	return []byte(strings.Replace(export, `"brightness":50`, fmt.Sprintf(`"brightness":%d`, brightness), 1))
 }
 
 // open makes a store in a new folder.
@@ -48,7 +58,7 @@ func TestOnlyChangesAreSaved(t *testing.T) {
 	const name = "../Кухня/.." // a name must never lead out of the folder
 	store := open(t)
 	save(t, store, name, settings(1), noon)
-	save(t, store, name, []byte(`{"clock":{"miniScreens":1}, "brightness":1, "hostname":"usp"}`), noon.Add(time.Hour))
+	save(t, store, name, append([]byte("\n "), settings(1)...), noon.Add(time.Hour))
 	if got := count(t, store, name); got != 1 {
 		t.Errorf("%d copies of the same settings", got)
 	}
@@ -58,8 +68,13 @@ func TestOnlyChangesAreSaved(t *testing.T) {
 	if len(all) != 3 || !all[0].Time.Equal(noon.Add(3*time.Hour)) || all[2].ID != "20261231T120000Z" {
 		t.Fatalf("wrong copies: %+v", all)
 	}
-	if text, err := store.Read(name, all[1].ID); err != nil || string(text) != string(settings(2))+"\n" {
-		t.Errorf("%s, %v", text, err)
+	var got, want map[string]any
+	text, err := store.Read(name, all[1].ID)
+	if err := errors.Join(err, json.Unmarshal(text, &got), json.Unmarshal(settings(2), &want)); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) || got["brightness"] != 2.0 {
+		t.Errorf("the copy differs: %s", text)
 	}
 	if got := count(t, store, "Office"); got != 0 {
 		t.Errorf("another panel has %d copies", got)
@@ -69,19 +84,45 @@ func TestOnlyChangesAreSaved(t *testing.T) {
 	}
 }
 
-func TestOnlyWholeSettings(t *testing.T) {
-	store := open(t)
-	whole := string(settings(1))
-	for name, text := range map[string]string{
-		"empty": "", "a page": "<!DOCTYPE html>", "cut off": whole[:len(whole)-3], "a list": "[]", "null": "null",
-		"other device": `{"hostname":"usp"}`, "extra text": whole + "{}",
-	} {
-		if err := store.Save("a", []byte(text), noon); !errors.Is(err, ErrNotSettings) {
-			t.Errorf("%s: %v", name, err)
+// TestOnlySafeSettings: only a whole answer without secrets becomes a file.
+func TestOnlySafeSettings(t *testing.T) {
+	with := func(old, new string) string {
+		if !strings.Contains(export, old) {
+			t.Fatalf("%s is not in the sample", old)
 		}
+		return strings.Replace(export, old, new, 1)
 	}
-	if got := count(t, store, "a"); got != 0 {
-		t.Errorf("%d copies", got)
+	for text, want := range map[string]error{
+		"": ErrNotSettings, "<!DOCTYPE html>": ErrNotSettings, "[]": ErrNotSettings, "null": ErrNotSettings,
+		export[:len(export)-3]:                 ErrNotSettings,
+		export + "{}":                          ErrNotSettings,
+		`{"hostname":"x","clock":{}}`:          ErrNotSettings,
+		with(`"mode":"mini"`, `"mode":"tv"`):   ErrNotSettings,
+		with(`"lang":"uk",`, ""):               ErrNotSettings,
+		with(`"rotation":0`, `"rotation":"0"`): ErrNotSettings,
+		with(`"display":`, `"other":`):         ErrNotSettings,
+		with(`"wifi":[]`, `"wifi":[{"ssid":"a","passSet":true,"pass":"b"}]`):             ErrSecret,
+		with(`"mode":`, `"staPass":"","mode":`):                                          ErrSecret,
+		with(`"user":"admin"`, `"user":"admin","pass":"b"`):                              ErrSecret,
+		with(`"keySet":false`, `"keySet":true,"key":"b"`):                                ErrSecret,
+		with(`"topic":""`, `"topic":"","Password":"b"`):                                  ErrSecret,
+		with(`"mode":`, `"clock":{"miniDistrict":{"key":"","token":"b"}},"mode":`) + " ": nil, // the second "clock" counts
+		export: nil,
+	} {
+		store := open(t)
+		err := store.Save("a", []byte(text), noon)
+		if !errors.Is(err, want) {
+			t.Errorf("%.60s: %v", text, err)
+		}
+		all, _ := store.List("a")
+		if (len(all) == 1) != (want == nil) {
+			t.Errorf("%.60s: %d copies", text, len(all))
+		}
+		if want == nil {
+			if saved, _ := store.Read("a", all[0].ID); strings.Contains(string(saved), "token") {
+				t.Error("a field that was not checked is in the file")
+			}
+		}
 	}
 }
 

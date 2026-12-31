@@ -58,7 +58,8 @@ const helpEnd = `
 Passwords are read from the environment, never from the file:
   USP_PANEL_PASSWORD  the web password of the panels, when they have one
   USP_HUB_PASSWORD    the password of the Hub page. Needed when
-                      USP_PANEL_PASSWORD is set; the login name can be anything
+                      USP_PANEL_PASSWORD is set and for copies of the
+                      settings; the login name can be anything
   PROXMOX_TOKEN       user@realm!name=secret, for a source of the type proxmox
   USP_HUB_VALUES_KEY  the key for programs that send values to the Hub, at
                       least 16 characters; for sources of the type values
@@ -175,7 +176,7 @@ func run(ctx context.Context, o options) error {
 	settings := web.Options{Version: version, Password: o.hubPassword, Key: o.valuesKey, Senders: senders}
 	var toCopies fleet.Copies // stays nil when no copies are wanted
 	if file.SettingsCopies {
-		store, err := openCopies(o.data)
+		store, err := openCopies(o)
 		if err != nil {
 			return err
 		}
@@ -197,12 +198,17 @@ func serve(ctx context.Context, server *http.Server) error {
 	return nil
 }
 
-// openCopies prepares the folder for the copies of the settings.
-func openCopies(data string) (*copies.Store, error) {
-	if data == "" {
+// openCopies prepares the folder for the copies of the settings. They hold the
+// names of the Wi-Fi networks and the place of the home, so not everyone at
+// home may download them.
+func openCopies(o options) (*copies.Store, error) {
+	if o.data == "" {
 		return nil, errors.New(`"settingsCopies" needs the option -data with a folder`)
 	}
-	store, err := copies.Open(filepath.Join(data, "settings"))
+	if o.hubPassword == "" {
+		return nil, errors.New(`"settingsCopies" needs the password of the page, USP_HUB_PASSWORD`)
+	}
+	store, err := copies.Open(filepath.Join(o.data, "settings"))
 	if err != nil {
 		return nil, fmt.Errorf("the folder for the copies of the settings: %w", err)
 	}

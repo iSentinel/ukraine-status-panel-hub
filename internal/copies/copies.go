@@ -6,12 +6,10 @@ package copies
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,9 +20,6 @@ const (
 	maxCopies  = 30                 // for one panel; the oldest ones are deleted
 	timeFormat = "20060102T150405Z" // of the file names
 )
-
-// ErrNotSettings: the panel sent something else or only a part.
-var ErrNotSettings = errors.New("the answer holds no settings of a panel")
 
 // copyID is the form of a file name without its ending. Nothing else is ever
 // read or deleted.
@@ -52,7 +47,7 @@ func (s *Store) folderOf(panel string) string {
 
 // Save stores the settings of a panel when they differ from the last copy.
 func (s *Store) Save(panel string, settings []byte, now time.Time) error {
-	next, err := parse(settings)
+	next, err := clean(settings)
 	if err != nil {
 		return err
 	}
@@ -65,28 +60,14 @@ func (s *Store) Save(panel string, settings []byte, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		// A damaged last copy is no reason to stop making new ones.
-		if old, err := parse(last); err == nil && reflect.DeepEqual(old, next) {
+		if bytes.Equal(last, next) {
 			return nil
 		}
 	}
-	if err := write(s.folderOf(panel), now.UTC().Format(timeFormat), settings); err != nil {
+	if err := write(s.folderOf(panel), now.UTC().Format(timeFormat), next); err != nil {
 		return err
 	}
 	return s.deleteOld(panel)
-}
-
-// parse checks that a text holds the whole settings of a USP Mini.
-func parse(text []byte) (map[string]any, error) {
-	var settings map[string]any
-	if json.Unmarshal(text, &settings) != nil {
-		return nil, ErrNotSettings
-	}
-	_, hasClock := settings["clock"].(map[string]any)
-	if _, hasName := settings["hostname"].(string); !hasClock || !hasName {
-		return nil, ErrNotSettings
-	}
-	return settings, nil
 }
 
 // write makes a file that is either whole or not there. Only the user of the
@@ -99,7 +80,7 @@ func write(folder, id string, text []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = file.Write(append(bytes.TrimSpace(text), '\n'))
+	_, err = file.Write(text)
 	err = errors.Join(err, file.Sync(), file.Close())
 	if err == nil {
 		err = os.Rename(file.Name(), filepath.Join(folder, id+".json"))
@@ -130,7 +111,7 @@ func (s *Store) List(panel string) ([]Copy, error) {
 	return all, nil
 }
 
-// Read gives one copy as the panel sent it.
+// Read gives one copy.
 func (s *Store) Read(panel, id string) ([]byte, error) {
 	if !copyID.MatchString(id) {
 		return nil, os.ErrNotExist
