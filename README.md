@@ -11,6 +11,8 @@ USP Hub is designed to offload resource-intensive network requests, parsing, cac
 
 **Status:** design and planning. No installable server or validated firmware integration is available yet.
 
+**Usable now without the server:** a script that shows how much of your Claude and ChatGPT (Codex) limits is left on USP Mini ([docs/AI_LIMITS.md](docs/AI_LIMITS.md)).
+
 ## Planned features
 
 | Area | Scope |
