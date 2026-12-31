@@ -285,6 +285,30 @@ func TestOneBadPanelDoesNotStopTheOthers(t *testing.T) {
 	})
 }
 
+func TestNewSettingsStartTheScreensTogether(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at, list, wanted := sevenPanels(t)
+		startGroup(t, at, list, wanted)
+		pass(12 * time.Minute)
+		main, last := at.panels[wanted.Main], at.panels["Pro touch"]
+		main.with(func() { main.settings["miniScreens"], main.settings["miniRotateSec"] = float64(1+32), float64(23) })
+		for isNew := false; !isNew; pass(time.Second) {
+			last.with(func() { isNew = last.changes == 2 })
+		}
+		pass(3 * time.Second)
+		for second := range 45 { // less than until the next request
+			seen := map[string]bool{}
+			for _, one := range at.panels {
+				one.with(func() { seen[one.screen()] = true })
+			}
+			if len(seen) != 1 {
+				t.Fatalf("%d seconds after the settings: %v", second, seen)
+			}
+			pass(time.Second)
+		}
+	})
+}
+
 func TestAlertOnTheMainPanelStopsTheWork(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		at, list, wanted := sevenPanels(t)

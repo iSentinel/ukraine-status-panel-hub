@@ -48,7 +48,8 @@ There can be several groups. A panel can be in one of them only.
   an alert, or while a panel does not know whether there is one, the Hub changes
   neither its settings nor its screen.
 - When the main panel has an alert, does not answer or gives no good settings,
-  the others get nothing from the Hub until it is well again.
+  the others get no shared settings until it is well again. Values and calendar
+  events of the Hub go on.
 - Change settings on the main panel. The others get them within about six
   minutes. A change on another panel is replaced within about an hour.
 - The Hub writes only what differs, because the memory of a panel wears out.
