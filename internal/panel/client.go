@@ -1,8 +1,8 @@
 // Package panel talks to one USP Mini panel over the home network.
 //
-// It reads GET /api/status and, only for panels chosen in the file, sends
-// values to the "Home server" screen (POST /api/widgets). It never changes a
-// setting, never restarts a panel and never installs firmware.
+// It reads GET /api/status and, only when the file says so, a copy of the
+// settings (GET /api/export). It sends values to the "Home server" screen
+// (POST /api/widgets) and calendar events. It never changes a setting, never restarts a panel and never installs firmware.
 package panel
 
 import (
@@ -23,9 +23,10 @@ const (
 	statusPath     = "/api/status"
 	widgetsPath    = "/api/widgets"
 	eventsPath     = "/api/events"
+	exportPath     = "/api/export"
 	connectTimeout = 4 * time.Second
 	replyTimeout   = 8 * time.Second // the whole request, the login included
-	maxReplyBytes  = 32 * 1024       // the largest status reply accepted
+	maxReplyBytes  = 32 * 1024       // the largest reply accepted
 )
 
 // The reasons why a panel could not be read. The page explains each one.
@@ -88,21 +89,43 @@ func NewClient(password string) *Client {
 
 // Read asks one panel for its state.
 func (c *Client) Read(ctx context.Context, target config.Panel) (Status, error) {
-	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
-	defer cancel()
-	reply, err := c.ask(ctx, target, http.MethodGet, statusPath, nil)
+	raw, err := c.get(ctx, target, statusPath)
 	if err != nil {
 		return Status{}, err
+	}
+	return decode(raw)
+}
+
+// Settings asks one panel for its settings. The panel leaves out all
+// passwords and keys.
+func (c *Client) Settings(ctx context.Context, target config.Panel) ([]byte, error) {
+	return c.get(ctx, target, exportPath)
+}
+
+// get reads an address of a panel, never more than maxReplyBytes of it.
+func (c *Client) get(ctx context.Context, target config.Panel, path string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
+	defer cancel()
+	reply, err := c.ask(ctx, target, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
 	}
 	defer reply.Body.Close()
 	switch reply.StatusCode {
 	case http.StatusOK:
-		return decode(reply.Body)
 	case http.StatusUnauthorized:
-		return Status{}, ErrLogin
+		return nil, ErrLogin
 	default:
-		return Status{}, fmt.Errorf("%w: HTTP %d", ErrRefused, reply.StatusCode)
+		return nil, fmt.Errorf("%w: HTTP %d", ErrRefused, reply.StatusCode)
 	}
+	raw, err := io.ReadAll(io.LimitReader(reply.Body, maxReplyBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrNoAnswer, err)
+	}
+	if len(raw) > maxReplyBytes {
+		return nil, fmt.Errorf("%w: more than %d bytes", ErrBadAnswer, maxReplyBytes)
+	}
+	return raw, nil
 }
 
 // Show sends values to the "Home server" screen of one panel.
@@ -176,15 +199,8 @@ func (c *Client) send(ctx context.Context, target config.Panel, method, path str
 	return reply, nil
 }
 
-// decode reads the reply of a panel, never more than maxReplyBytes of it.
-func decode(body io.Reader) (Status, error) {
-	raw, err := io.ReadAll(io.LimitReader(body, maxReplyBytes+1))
-	if err != nil {
-		return Status{}, fmt.Errorf("%w: %v", ErrNoAnswer, err)
-	}
-	if len(raw) > maxReplyBytes {
-		return Status{}, fmt.Errorf("%w: more than %d bytes", ErrBadAnswer, maxReplyBytes)
-	}
+// decode takes over the status reply of a panel.
+func decode(raw []byte) (Status, error) {
 	var status Status
 	if err := json.Unmarshal(raw, &status); err != nil {
 		return Status{}, fmt.Errorf("%w: %v", ErrBadAnswer, err)

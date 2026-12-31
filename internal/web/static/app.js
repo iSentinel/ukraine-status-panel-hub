@@ -266,6 +266,7 @@ function draw() {
   byId('panels').replaceChildren(...panels.map(card));
   showLink('valuesLink', data.sources.length > 0);
   showLink('calendarsLink', data.calendars.length > 0);
+  showLink('copiesLink', data.copies);
   byId('calendarCards').replaceChildren(...data.calendars.map(calendarCard));
   byId('sources').replaceChildren(...data.sources.map(sourceCard));
   const lines = data.events.toReversed().map(eventLine);

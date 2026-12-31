@@ -108,6 +108,27 @@ func TestSlowPanelIsGivenUp(t *testing.T) {
 	}
 }
 
+func TestSettings(t *testing.T) {
+	for want, handler := range map[error]http.HandlerFunc{
+		nil: func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.String() != "/api/export" {
+				t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			}
+			fmt.Fprint(w, "{}")
+		},
+		ErrLogin:     answer(401, ""),
+		ErrRefused:   answer(404, ""),
+		ErrBadAnswer: answer(200, strings.Repeat(" ", maxReplyBytes+1)),
+	} {
+		server := httptest.NewServer(handler)
+		text, err := NewClient("").Settings(t.Context(), config.Panel{Host: strings.TrimPrefix(server.URL, "http://")})
+		server.Close()
+		if !errors.Is(err, want) || want == nil && string(text) != "{}" {
+			t.Errorf("got %s, %v, want %v", text, err, want)
+		}
+	}
+}
+
 func TestShow(t *testing.T) {
 	for code, want := range map[int]error{200: nil, 409: ErrOff, 503: ErrBusy, 400: ErrRefused, 302: ErrRefused} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

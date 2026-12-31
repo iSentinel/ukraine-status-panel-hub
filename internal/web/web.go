@@ -9,6 +9,7 @@ import (
 	"crypto/subtle"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -16,11 +17,13 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/copies"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
@@ -55,12 +58,19 @@ type History interface {
 	Read(panel string, days int, now time.Time) ([]history.Point, int64)
 }
 
+// Copies is the source of the saved settings. copies.Store is the real one.
+type Copies interface {
+	List(panel string) ([]copies.Copy, error)
+	Read(panel, id string) ([]byte, error)
+}
+
 // Options are the settings of the web part.
 type Options struct {
 	Version  string
 	Password string          // of the page; empty: open to the home network
 	Key      string          // for /api/values; empty: nobody can send
 	Senders  map[string]bool // sources whose values come over /api/values
+	Copies   Copies          // nil: the Hub keeps no copies of the settings
 }
 
 // answer is the reply of /api/panels.
@@ -71,6 +81,7 @@ type answer struct {
 	Events    []fleet.Event       `json:"events"` // the oldest first
 	Sources   []values.Source     `json:"sources"`
 	Calendars []calendar.Calendar `json:"calendars"`
+	Copies    bool                `json:"copies"` // whether /api/settings is there
 }
 
 // Handler returns the whole web part. The password protects the page (any
@@ -85,9 +96,13 @@ func Handler(source Fleet, board Board, calendars Calendars, past History, optio
 	mux.HandleFunc("GET /api/panels", func(w http.ResponseWriter, _ *http.Request) {
 		now := time.Now()
 		panels, events := source.Snapshot(now)
-		send(w, answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now)})
+		send(w, answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now), options.Copies != nil})
 	})
 	mux.HandleFunc("GET /api/history", graphs(past))
+	if options.Copies != nil {
+		mux.HandleFunc("GET /api/settings", listCopies(options.Copies))
+		mux.HandleFunc("GET /api/settings/{id}", giveCopy(options.Copies))
+	}
 	all := http.NewServeMux()
 	all.Handle("/", guard(mux, options.Password))
 	all.Handle("POST /api/values/{name}", receive(board, options))
@@ -112,6 +127,42 @@ func graphs(past History) http.HandlerFunc {
 		}
 		points, step := past.Read(r.FormValue("panel"), days, time.Now())
 		send(w, map[string]any{"step": step, "points": points})
+	}
+}
+
+// listCopies answers /api/settings?panel=NAME, the newest copy first.
+func listCopies(saved Copies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		all, err := saved.List(r.FormValue("panel"))
+		if err != nil {
+			slog.Error("the copies of the settings were not read", "error", err)
+			http.Error(w, "The copies cannot be read.", http.StatusInternalServerError)
+			return
+		}
+		send(w, all)
+	}
+}
+
+// giveCopy answers /api/settings/ID?panel=NAME with a file that the page of a
+// panel can import.
+func giveCopy(saved Copies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		text, err := saved.Read(r.FormValue("panel"), id)
+		if errors.Is(err, os.ErrNotExist) {
+			http.Error(w, "There is no such copy.", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			slog.Error("a copy of the settings was not read", "error", err)
+			http.Error(w, "The copy cannot be read.", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", "attachment; filename=usp-mini-settings-"+id+".json")
+		if _, err := w.Write(text); err != nil {
+			slog.Debug("the copy was not sent", "error", err)
+		}
 	}
 }
 

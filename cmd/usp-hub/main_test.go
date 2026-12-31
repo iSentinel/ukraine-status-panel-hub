@@ -49,6 +49,26 @@ func TestCalendarNeedsItsLink(t *testing.T) {
 	}
 }
 
+func TestCopiesNeedAFolder(t *testing.T) {
+	folder := t.TempDir()
+	path := filepath.Join(folder, "panels.json")
+	list := `{"panels":[{"name":"a","host":"b"}],"settingsCopies":true}`
+	if err := os.WriteFile(path, []byte(list), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), options{panels: path}); err == nil || !strings.Contains(err.Error(), "-data") {
+		t.Errorf("got %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := run(ctx, options{panels: path, listen: "127.0.0.1:0", data: folder}); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "settings")); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestMissingList(t *testing.T) {
 	err := run(context.Background(), options{panels: "no-such-file.json"})
 	if err == nil || !strings.Contains(err.Error(), "no-such-file.json") {
