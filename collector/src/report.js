@@ -11,7 +11,7 @@ const START_CAUSES = ["power", "low-power", "crash", "frozen", "button", "settin
 // The names of `miniFails` and `miniFailSteps`.
 const SOURCES = ["weather", "weather2", "air", "power", "targets", "map", "currency", "crypto",
   "fuel", "sports", "update", "shelly", "svitlobot", "backup"];
-const STEPS = ["name", "connection", "tls", "answer", "refused", "memory"];
+const STEPS = ["name", "connection", "tls", "answer", "refused", "wifi", "putOff"];
 const FEATURES = ["alerts", "map", "weather", "weather2", "air", "power", "shelly", "currency",
   "crypto", "fuel", "sports", "svitlobot", "mqtt", "relay", "aida64", "history"];
 // A line of the Wi-Fi journal (USP Mini, docs/WIFI_LOG.md).

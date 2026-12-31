@@ -83,6 +83,15 @@ report that it already has, keeps the time when the first one came, and answers
 204. So nothing is counted twice, also around midnight. A late report is stored,
 but the page goes on showing the newest one.
 
+- A repeat is known for 30 days, as long as the reports are kept. A panel
+  therefore drops a report that it could not send for 20 days.
+- `mem.low`, `wifi.longest` (seconds) and `alerts.late` (milliseconds) are the
+  lowest and highest values since the start of the panel, not since the last report.
+- Deleting the data does not stop a panel. If it goes on sending under the same
+  number, it is added again as a new one.
+- The page shows the time of the newest report. The message about a silent panel
+  goes by its last contact, which is any request that was accepted, a repeat too.
+
 ## Limits
 
 - Anyone can send made-up reports under a new number. The limits above keep

@@ -48,10 +48,10 @@ export async function saveReport(db, report, keyHash, now) {
 }
 
 /** True when a message about a crash of this panel is due; remembers that it was sent. */
-export async function claimCrashMessage(db, id, now) {
+export async function claimCrashMessage(db, id, keyHash, now) {
   const claimed = await db.prepare(
-    "UPDATE panels SET crash_told_at = ?1 WHERE id = ?2 AND crash_told_at <= ?1 - ?3")
-    .bind(now, id, CRASH_MESSAGE_GAP_SEC).run();
+    "UPDATE panels SET crash_told_at = ?1 WHERE id = ?2 AND key_hash = ?4 AND crash_told_at <= ?1 - ?3")
+    .bind(now, id, CRASH_MESSAGE_GAP_SEC, keyHash).run();
   return claimed.meta.changes === 1;
 }
 
