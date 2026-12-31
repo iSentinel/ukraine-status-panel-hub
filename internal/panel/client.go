@@ -1,10 +1,12 @@
-// Package panel reads the state of one USP Mini panel over the home network.
+// Package panel talks to one USP Mini panel over the home network.
 //
-// It only sends GET /api/status. It never changes a setting, never restarts
-// a panel and never installs firmware.
+// It reads GET /api/status and, only for panels chosen in the file, sends
+// values to the "Home server" screen (POST /api/widgets). It never changes a
+// setting, never restarts a panel and never installs firmware.
 package panel
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +21,7 @@ import (
 
 const (
 	statusPath     = "/api/status"
+	widgetsPath    = "/api/widgets"
 	connectTimeout = 4 * time.Second
 	replyTimeout   = 8 * time.Second // the whole request, the login included
 	maxReplyBytes  = 32 * 1024       // the largest status reply accepted
@@ -30,6 +33,8 @@ var (
 	ErrLogin     = errors.New("the web password is missing or wrong")
 	ErrRefused   = errors.New("the panel refused the request")
 	ErrBadAnswer = errors.New("the answer is not from a panel with USP Mini")
+	ErrOff       = errors.New("the Home server screen is off on the panel")
+	ErrBusy      = errors.New("the panel needs its memory for something else")
 )
 
 // Status holds the values of a panel that the Hub shows. The panel sends many
@@ -84,16 +89,9 @@ func NewClient(password string) *Client {
 func (c *Client) Read(ctx context.Context, target config.Panel) (Status, error) {
 	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
-	reply, err := c.get(ctx, target, "")
+	reply, err := c.ask(ctx, target, http.MethodGet, statusPath, nil)
 	if err != nil {
 		return Status{}, err
-	}
-	if reply.StatusCode == http.StatusUnauthorized && c.password != "" {
-		reply.Body.Close()
-		reply, err = c.get(ctx, target, reply.Header.Get("WWW-Authenticate"))
-		if err != nil {
-			return Status{}, err
-		}
 	}
 	defer reply.Body.Close()
 	switch reply.StatusCode {
@@ -106,12 +104,51 @@ func (c *Client) Read(ctx context.Context, target config.Panel) (Status, error) 
 	}
 }
 
-// get sends one request. challenge is the login question of the panel; it is
-// empty for the first request.
-func (c *Client) get(ctx context.Context, target config.Panel, challenge string) (*http.Response, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+target.Host+statusPath, nil)
+// Show sends values to the "Home server" screen of one panel.
+func (c *Client) Show(ctx context.Context, target config.Panel, body []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
+	defer cancel()
+	reply, err := c.ask(ctx, target, http.MethodPost, widgetsPath, body)
+	if err != nil {
+		return err
+	}
+	defer reply.Body.Close()
+	switch reply.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusUnauthorized:
+		return ErrLogin
+	case http.StatusConflict:
+		return ErrOff
+	case http.StatusServiceUnavailable:
+		return ErrBusy
+	default:
+		// The panel says in a few words what is wrong with the values.
+		why, _ := io.ReadAll(io.LimitReader(reply.Body, 200))
+		return fmt.Errorf("%w: HTTP %d %s", ErrRefused, reply.StatusCode, why)
+	}
+}
+
+// ask sends a request and, when the panel asks for a login, sends it again
+// with the answer to the login question.
+func (c *Client) ask(ctx context.Context, target config.Panel, method, path string, body []byte) (*http.Response, error) {
+	reply, err := c.send(ctx, target, method, path, body, "")
+	if err != nil || reply.StatusCode != http.StatusUnauthorized || c.password == "" {
+		return reply, err
+	}
+	reply.Body.Close()
+	return c.send(ctx, target, method, path, body, reply.Header.Get("WWW-Authenticate"))
+}
+
+// send sends one request. challenge is the login question of the panel; it
+// is empty for the first request.
+func (c *Client) send(ctx context.Context, target config.Panel, method, path string, body []byte, challenge string) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, method, "http://"+target.Host+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
+	}
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
 	}
 	if challenge != "" {
 		if err := login(request, challenge, target.User, c.password); err != nil {

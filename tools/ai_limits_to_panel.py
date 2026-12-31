@@ -10,8 +10,10 @@ a model.
 Each call asks once and sends once, so run the script every 5 minutes, for
 example with cron. Setup step by step: docs/AI_LIMITS.md.
 
-If the panel has a web password, put it into the environment variable
-PANEL_PASSWORD (the user name is "admin").
+The values can go straight to a panel (--panel) or to USP Hub (--hub), which
+shows them on several panels in turn with other values. If the panel has a
+web password, put it into the environment variable PANEL_PASSWORD (the user
+name is "admin"). The Hub needs its key in USP_HUB_VALUES_KEY.
 
 A value that is not known is shown as a dash, never as zero. When no
 service answers, nothing is sent: the panel marks the last values as old
@@ -20,6 +22,7 @@ and later takes the screen out of the rotation by itself.
 Examples:
     python3 tools/ai_limits_to_panel.py claude codex --show --lang en
     python3 tools/ai_limits_to_panel.py claude codex --panel http://192.168.1.50
+    python3 tools/ai_limits_to_panel.py claude codex --hub http://192.168.1.5:8080/api/values/ai
 
 Needs: Python 3.8+, loguru (pip install loguru), and the program "claude"
 or "codex", signed in with a subscription.
@@ -241,17 +244,23 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def send(panel, body, password=""):
-    """Post the text to the panel; raises an exception when it is refused."""
-    url = panel.rstrip("/") + "/api/widgets"
-    # The panel is in the home network: never go through a proxy.
+def send(options, body):
+    """Post the text to the panel or the Hub; an exception when it is refused."""
+    # Both are in the home network: never go through a proxy.
     handlers = [urllib.request.ProxyHandler({}), NoRedirect]
+    headers = {"Content-Type": "application/json"}
+    password = ""
+    if options.hub:
+        url = options.hub
+        headers["Authorization"] = "Bearer " + os.environ.get("USP_HUB_VALUES_KEY", "")
+    else:
+        url = options.panel.rstrip("/") + "/api/widgets"
+        password = os.environ.get("PANEL_PASSWORD", "")
     if password:
         keys = urllib.request.HTTPPasswordMgrWithDefaultRealm()
         keys.add_password(None, url, "admin", password)
         handlers.append(urllib.request.HTTPDigestAuthHandler(keys))
-    request = urllib.request.Request(url, data=body,
-                                     headers={"Content-Type": "application/json"})
+    request = urllib.request.Request(url, data=body, headers=headers)
     with urllib.request.build_opener(*handlers).open(request, timeout=PANEL_WAIT):
         pass
 
@@ -264,6 +273,8 @@ def arguments(argv):
                         help="whose limits to show")
     where = parser.add_mutually_exclusive_group(required=True)
     where.add_argument("--panel", help="address of the panel, such as http://192.168.1.50")
+    where.add_argument("--hub", help="address of the source in USP Hub, such as "
+                                     "http://192.168.1.5:8080/api/values/ai")
     where.add_argument("--show", action="store_true", help="print the text, send nothing")
     parser.add_argument("--layout", choices=("cards", "rows"), default="cards",
                         help="cards: large numbers with bars (default); "
@@ -289,15 +300,15 @@ def main(argv=None):
         if options.show:
             print(body.decode("utf-8"))
             return 0
-        send(options.panel, body, os.environ.get("PANEL_PASSWORD", ""))
+        send(options, body)
     except urllib.error.HTTPError as error:
-        logger.error("The panel refused the values: {} {}", error.code,
+        logger.error("The values were refused: {} {}", error.code,
                      error.read(200).decode("utf-8", "replace"))
         return 1
     except (OSError, ValueError) as error:
         logger.error("The limits were not sent: {}", error)
         return 1
-    logger.info("The limits are on the panel")
+    logger.info("The limits were sent")
     return 0
 
 

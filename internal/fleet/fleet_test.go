@@ -9,12 +9,13 @@ import (
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
 
 var start = time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 
 // one makes a fleet of a single panel that is not asked by itself.
-func one() *Fleet { return New([]config.Panel{{Name: "Kitchen", Host: "a"}}, nil) }
+func one() *Fleet { return New([]config.Panel{{Name: "Kitchen", Host: "a"}}, nil, nil) }
 
 // good is an answer of a panel that works for `uptime` seconds.
 func good(uptime int64) panel.Status {
@@ -23,7 +24,7 @@ func good(uptime int64) panel.Status {
 
 // kinds lists the events of a fleet in short.
 func kinds(f *Fleet) string {
-	_, events := f.Snapshot()
+	_, events := f.Snapshot(start)
 	text := ""
 	for _, event := range events {
 		text += fmt.Sprintf("%s:%s ", event.Kind, event.Detail)
@@ -35,7 +36,7 @@ func TestOneLostRequestIsNotOffline(t *testing.T) {
 	f := one()
 	f.answered(0, good(100), start)
 	f.failed(0, panel.ErrNoAnswer, start.Add(time.Minute))
-	entries, _ := f.Snapshot()
+	entries, _ := f.Snapshot(start)
 	if entries[0].State != Online || kinds(f) != "" {
 		t.Errorf("state %s, events %q", entries[0].State, kinds(f))
 	}
@@ -44,7 +45,7 @@ func TestOneLostRequestIsNotOffline(t *testing.T) {
 	}
 	f.answered(0, good(220), start.Add(2*time.Minute))
 	f.failed(0, panel.ErrNoAnswer, start.Add(3*time.Minute))
-	if entries, _ = f.Snapshot(); entries[0].State != Online {
+	if entries, _ = f.Snapshot(start); entries[0].State != Online {
 		t.Error("the failures were not in a row")
 	}
 }
@@ -59,7 +60,7 @@ func TestOfflineAndBack(t *testing.T) {
 	if got := kinds(f); got != "offline:login online: " {
 		t.Errorf("events %q", got)
 	}
-	if entries, _ := f.Snapshot(); entries[0].Reason != "" || entries[0].State != Online {
+	if entries, _ := f.Snapshot(start); entries[0].Reason != "" || entries[0].State != Online {
 		t.Errorf("still marked: %+v", entries[0])
 	}
 }
@@ -68,7 +69,7 @@ func TestPanelThatNeverAnswered(t *testing.T) {
 	f := one()
 	f.failed(0, panel.ErrNoAnswer, start)
 	f.failed(0, panel.ErrNoAnswer, start)
-	entries, _ := f.Snapshot()
+	entries, _ := f.Snapshot(start)
 	if entries[0].State != Offline || entries[0].Status != nil || entries[0].Seen != nil {
 		t.Errorf("wrong entry: %+v", entries[0])
 	}
@@ -109,16 +110,35 @@ func TestEventsAreLimited(t *testing.T) {
 	for i := range maxEvents + 50 {
 		f.note(start, "Kitchen", Restarted, fmt.Sprint(i))
 	}
-	_, events := f.Snapshot()
+	_, events := f.Snapshot(start)
 	if len(events) != maxEvents || events[0].Detail != "50" {
 		t.Errorf("%d events, the first is %q", len(events), events[0].Detail)
 	}
 }
 
 // slowReader never answers for the panel "stuck" and counts the others.
-type slowReader struct{ asked chan string }
+type slowReader struct {
+	asked chan string
+	shown []string // what the panel "fine" has got
+	busy  error    // its answer to the values
+}
 
-func (r slowReader) Read(ctx context.Context, target config.Panel) (panel.Status, error) {
+// turns is a board with values for one panel only.
+type turns struct{}
+
+func (turns) Next(name string, _ time.Time) values.Turn {
+	if name != "fine" {
+		return values.Turn{}
+	}
+	return values.Turn{Source: "ups", Body: []byte("{}"), Fresh: 3 * time.Minute}
+}
+
+func (r *slowReader) Show(_ context.Context, target config.Panel, body []byte) error {
+	r.shown = append(r.shown, target.Name+string(body))
+	return r.busy
+}
+
+func (r *slowReader) Read(ctx context.Context, target config.Panel) (panel.Status, error) {
 	if target.Name == "stuck" {
 		<-ctx.Done()
 		return panel.Status{}, panel.ErrNoAnswer
@@ -129,16 +149,76 @@ func (r slowReader) Read(ctx context.Context, target config.Panel) (panel.Status
 
 func TestStuckPanelDoesNotDelayOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		reader := slowReader{make(chan string, 100)}
-		f := New([]config.Panel{{Name: "stuck"}, {Name: "fine"}}, reader)
+		reader := &slowReader{asked: make(chan string, 100), busy: panel.ErrOff}
+		f := New([]config.Panel{{Name: "stuck"}, {Name: "fine"}}, reader, turns{})
 		ctx, cancel := context.WithTimeout(context.Background(), 10*Interval+time.Second)
 		defer cancel()
 		f.Run(ctx)
 		if len(reader.asked) != 11 { // at the start and ten more times
 			t.Errorf("asked %d times", len(reader.asked))
 		}
-		if entries, _ := f.Snapshot(); entries[0].State != Waiting {
+		if entries, _ := f.Snapshot(time.Now()); entries[0].State != Waiting {
 			t.Error("stopping the Hub must not count as a failure of a panel")
+		} else if entries[0].Shown != nil || entries[1].Shown.Source != "ups" || entries[1].Shown.Reason != "off" {
+			t.Errorf("wrong values sent: %+v", entries[1].Shown)
+		}
+		if len(reader.shown) != 11 || reader.shown[0] != "fine{}" {
+			t.Errorf("sent %v", reader.shown)
 		}
 	})
+}
+
+// oneTurn is a board that has values only once: fresh for 3 minutes, then
+// shown as old ones for 2 more.
+type oneTurn struct{ used bool }
+
+func (o *oneTurn) Next(string, time.Time) values.Turn {
+	if o.used {
+		return values.Turn{}
+	}
+	o.used = true
+	return values.Turn{Source: "ups", Body: []byte("{}"), Fresh: 3 * time.Minute, Keep: 2 * time.Minute}
+}
+
+// TestShownValuesEnd: without new values the page must not go on saying that
+// the panel shows the last ones.
+func TestShownValuesEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{})
+		reason := func() string {
+			entries, _ := f.Snapshot(time.Now())
+			if entries[0].Shown == nil {
+				return "nothing"
+			}
+			return entries[0].Shown.Reason
+		}
+		begin := time.Now()
+		f.answered(0, good(100), begin)
+		f.show(t.Context(), 0)
+		for _, step := range []struct {
+			after time.Duration
+			want  string
+		}{{0, ""}, {179, ""}, {180, "old"}, {299, "old"}, {300, "nothing"}} {
+			time.Sleep(time.Until(begin.Add(step.after * time.Second)))
+			f.show(t.Context(), 0) // there is no replacement
+			if got := reason(); got != step.want {
+				t.Errorf("after %d s: %q, want %q", step.after, got, step.want)
+			}
+		}
+	})
+}
+
+func TestShownValuesAfterLossAndRestart(t *testing.T) {
+	f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{})
+	now := time.Now()
+	f.answered(0, good(1000), now)
+	f.show(t.Context(), 0)
+	f.failed(0, panel.ErrNoAnswer, now)
+	if entries, _ := f.Snapshot(now); entries[0].Shown == nil || entries[0].Shown.Reason != "unknown" {
+		t.Errorf("after a lost request: %+v", entries[0].Shown)
+	}
+	f.answered(0, good(5), now.Add(time.Minute))
+	if entries, _ := f.Snapshot(now); entries[0].Shown != nil {
+		t.Errorf("after a restart: %+v", entries[0].Shown)
+	}
 }

@@ -1,8 +1,9 @@
 // USP Hub: one page with the state of all your USP Mini panels.
 //
 // The Hub runs on a computer at home, asks every panel for its state once a
-// minute and shows the answers on a web page. It only reads. The panels work
-// the same without it.
+// minute and shows the answers on a web page. When its file says so, it also
+// reads a UPS or a Proxmox server and shows their values on the panels. The
+// panels work the same without it.
 package main
 
 import (
@@ -11,15 +12,19 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/source"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/web"
 )
 
@@ -28,7 +33,8 @@ var version = "dev"
 
 const help = `USP Hub shows the state of all your USP Mini panels on one page.
 
-It asks every panel once a minute and changes nothing on them.
+It asks every panel once a minute. It can also show values of a UPS, of a
+Proxmox server or of your own programs on the panels. It changes no settings.
 
 Usage:
   usp-hub [options]
@@ -45,6 +51,9 @@ Passwords are read from the environment, never from the file:
   USP_PANEL_PASSWORD  the web password of the panels, when they have one
   USP_HUB_PASSWORD    the password of the Hub page. Needed when
                       USP_PANEL_PASSWORD is set; the login name can be anything
+  PROXMOX_TOKEN       user@realm!name=secret, for a source of the type proxmox
+  USP_HUB_VALUES_KEY  the key for programs that send values to the Hub, at
+                      least 16 characters; for sources of the type values
 
 More: docs/INSTALL_EN.md
 `
@@ -54,12 +63,16 @@ type options struct {
 	panels, listen             string
 	debug, showVersion         bool
 	panelPassword, hubPassword string
+	proxmoxToken, valuesKey    string
 }
+
+// minKey is the shortest key for sending values, in characters.
+const minKey = 16
 
 // readOptions reads the command line and the environment.
 func readOptions() options {
 	var o options
-	flag.StringVar(&o.panels, "panels", "panels.json", "the file with the list of panels")
+	flag.StringVar(&o.panels, "panels", "panels.json", "the file with the panels and the sources of values")
 	flag.StringVar(&o.listen, "listen", ":8080", "address and port of the page")
 	flag.BoolVar(&o.debug, "debug", false, "write every failed request to the log")
 	flag.BoolVar(&o.showVersion, "version", false, "print the version and stop")
@@ -72,7 +85,35 @@ func readOptions() options {
 	flag.Parse()
 	o.panelPassword = os.Getenv("USP_PANEL_PASSWORD")
 	o.hubPassword = os.Getenv("USP_HUB_PASSWORD")
+	o.proxmoxToken = os.Getenv("PROXMOX_TOKEN")
+	o.valuesKey = os.Getenv("USP_HUB_VALUES_KEY")
 	return o
+}
+
+// startSources makes the board with all sources of the file and starts to
+// read them. It also returns the names of those that send by themselves.
+func startSources(ctx context.Context, file *config.File, o options) (*values.Board, map[string]bool, error) {
+	names := slices.Sorted(maps.Keys(file.Sources))
+	board, senders := values.NewBoard(names, file.Show), map[string]bool{}
+	readers := map[string]source.Reader{}
+	for _, name := range names {
+		reader, err := source.New(file.Sources[name], file.Language, o.proxmoxToken)
+		if err != nil {
+			return nil, nil, fmt.Errorf("source %q: %w", name, err)
+		}
+		if reader == nil {
+			senders[name] = true
+		} else {
+			readers[name] = reader
+		}
+	}
+	if len(senders) > 0 && len(o.valuesKey) < minKey {
+		return nil, nil, fmt.Errorf("a source of the type values needs USP_HUB_VALUES_KEY with at least %d characters", minKey)
+	}
+	for name, reader := range readers {
+		go source.Watch(ctx, name, reader, board)
+	}
+	return board, senders, nil
 }
 
 // run starts the Hub and returns when it is told to stop.
@@ -81,29 +122,33 @@ func run(ctx context.Context, o options) error {
 	if o.panelPassword != "" && o.hubPassword == "" {
 		return errors.New("USP_PANEL_PASSWORD is set, so set USP_HUB_PASSWORD too")
 	}
-	panels, err := config.Load(o.panels)
+	file, err := config.Load(o.panels)
 	if err != nil {
-		return fmt.Errorf("the list of panels %s: %w", o.panels, err)
+		return fmt.Errorf("the file %s: %w", o.panels, err)
 	}
-	all := fleet.New(panels, panel.NewClient(o.panelPassword))
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	board, senders, err := startSources(ctx, file, o)
+	if err != nil {
+		return err
+	}
+	all := fleet.New(file.Panels, panel.NewClient(o.panelPassword), board)
 	server := &http.Server{
 		Addr:              o.listen,
-		Handler:           web.Handler(all, version, o.hubPassword),
+		Handler:           web.Handler(all, board, web.Options{Version: version, Password: o.hubPassword, Key: o.valuesKey, Senders: senders}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    16 * 1024,
 	}
-	ctx, stop := context.WithCancel(ctx)
-	defer stop()
 	go all.Run(ctx)
 	context.AfterFunc(ctx, func() {
 		limit, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = server.Shutdown(limit)
 	})
-	slog.Info("USP Hub started", "version", version, "panels", len(panels), "listen", o.listen)
+	slog.Info("USP Hub started", "version", version, "panels", len(file.Panels), "sources", len(file.Sources), "listen", o.listen)
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

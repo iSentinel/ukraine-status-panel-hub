@@ -2,18 +2,23 @@ package web
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
+
+const testKey = "0123456789abcdef"
 
 // fixed is a fleet that never changes.
 type fixed struct{}
 
-func (fixed) Snapshot() ([]fleet.Entry, []fleet.Event) {
+func (fixed) Snapshot(time.Time) ([]fleet.Entry, []fleet.Event) {
 	return []fleet.Entry{{Name: "Kitchen", State: fleet.Waiting}}, []fleet.Event{}
 }
 
@@ -25,7 +30,9 @@ func ask(password, method, path string, change func(*http.Request)) *httptest.Re
 		change(request)
 	}
 	recorder := httptest.NewRecorder()
-	Handler(fixed{}, "1.2.3", password).ServeHTTP(recorder, request)
+	board := values.NewBoard([]string{"ups", "limits"}, nil)
+	options := Options{"1.2.3", password, testKey, map[string]bool{"limits": true}}
+	Handler(fixed{}, board, options).ServeHTTP(recorder, request)
 	return recorder
 }
 
@@ -60,6 +67,34 @@ func TestNothingCanBeChanged(t *testing.T) {
 		if code := ask("", method, "/api/panels", nil).Code; code != http.StatusMethodNotAllowed {
 			t.Errorf("%s: HTTP %d", method, code)
 		}
+	}
+}
+
+func TestSendValues(t *testing.T) {
+	const good = `{"title":"A","items":[{"name":"B","v":1}]}`
+	for name, test := range map[string]struct {
+		path, key, body string
+		want            int
+	}{
+		"good":            {"limits", testKey, good, 204},
+		"no key":          {"limits", "", good, 401},
+		"wrong key":       {"limits", "0123456789abcdeF", good, 401},
+		"unknown source":  {"other", testKey, good, 404},
+		"source of a UPS": {"ups", testKey, good, 404},
+		"too long":        {"limits", testKey, strings.Repeat(" ", values.MaxBytes) + good, 413},
+		"not values":      {"limits", testKey, `{"title":"A"}`, 400},
+	} {
+		// The key alone decides: the program does not know the page password.
+		reply := ask("secret", "POST", "/api/values/"+test.path, func(r *http.Request) {
+			r.Body = io.NopCloser(strings.NewReader(test.body))
+			r.Header.Set("Authorization", "Bearer "+test.key)
+		})
+		if reply.Code != test.want {
+			t.Errorf("%s: HTTP %d, want %d", name, reply.Code, test.want)
+		}
+	}
+	if code := ask("", "GET", "/api/values/limits", nil).Code; code != 404 && code != 405 {
+		t.Errorf("reading the address: HTTP %d", code)
 	}
 }
 

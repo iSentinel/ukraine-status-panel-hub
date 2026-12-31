@@ -6,8 +6,8 @@ OpenAI reports. OpenAI counts ChatGPT and Codex together on
 [many subscriptions](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits);
 some have only a limit for the week.
 
-The Hub server does not exist yet. Until it does, one script does the work:
-`tools/ai_limits_to_panel.py`. The panel cannot ask for the limits itself,
+One script does the work: `tools/ai_limits_to_panel.py`. It sends the values
+straight to one panel, or to USP Hub. The panel cannot ask for the limits itself,
 so the script needs a computer that is always on, for example a container
 on a Proxmox server.
 
@@ -46,6 +46,15 @@ or newer and `pip install loguru`.
    */5 * * * * python3 /opt/usp-hub/tools/ai_limits_to_panel.py claude codex --panel http://192.168.1.50
    ```
 
+   With USP Hub, send to the Hub instead. It shows the limits in turn with
+   other values and on several panels. Set it up first: [VALUES.md](VALUES.md),
+   the type `values`. The line in cron is then:
+
+   ```text
+   USP_HUB_VALUES_KEY=the-key-of-the-hub
+   */5 * * * * python3 /opt/usp-hub/tools/ai_limits_to_panel.py claude codex --hub http://192.168.1.5:8080/api/values/ai
+   ```
+
 `--layout rows` shows a list with the time or the date when each limit
 starts again, by the clock of this computer. `--lang` sets the language of
 the screen: `uk`, `ru` or `en`. Below 20 % a value is yellow, below 5 % red.
@@ -53,7 +62,7 @@ A dash means "not known", never zero.
 
 ## Good to know
 
-- **Other values on the Home server screen.** The screen keeps one text: the
+- **Other values on the Home server screen.** Without the Hub the screen keeps one text: the
   last one sent replaces the one before. Do not send limits to a panel that
   watches the charge of a UPS for its energy saving: while the limits are on
   the screen, the panel does not know the charge.

@@ -12,6 +12,9 @@ services:
     environment:
       USP_PANEL_PASSWORD: ${USP_PANEL_PASSWORD:-}
       USP_HUB_PASSWORD: ${USP_HUB_PASSWORD:-}
+      # Only for sources of values, see docs/VALUES.md.
+      PROXMOX_TOKEN: ${PROXMOX_TOKEN:-}
+      USP_HUB_VALUES_KEY: ${USP_HUB_VALUES_KEY:-}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

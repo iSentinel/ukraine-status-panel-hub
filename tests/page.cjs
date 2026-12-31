@@ -20,10 +20,15 @@ const now = '2026-12-31T12:00:00Z';
 const reply = {
   version: 'test', now,
   panels: [
-    { name: 'Kitchen', host: '192.168.1.50', state: 'online', reason: '', seen: now, status },
+    { name: 'Kitchen', host: '192.168.1.50', state: 'online', reason: '', seen: now, status, shown: { source: 'limits', reason: 'off' } },
     { name: EVIL, host: '192.168.1.51', state: 'offline', reason: 'login', seen: now, status: old },
     { name: 'New', host: '192.168.1.52', state: 'waiting', reason: '', seen: null, status: null },
-    { name: 'Missed', host: '192.168.1.53', state: 'online', reason: 'no-answer', seen: now, status: old },
+    { name: 'Missed', host: '192.168.1.53', state: 'online', reason: 'no-answer', seen: now, status: old, shown: { source: 'pve', reason: 'old' } },
+  ],
+  sources: [
+    { name: 'limits', seen: now, fresh: true, error: '', screen: { title: EVIL, status: 'On battery', items: [
+      { name: 'Claude', v: 42.5, u: '%', d: 0, st: 'warn' }, { name: 'Codex', v: null, u: '%' }, { name: 'Left', v: '1:42', u: 'h' }] } },
+    { name: 'pve', seen: null, fresh: false, error: 'no route', screen: null },
   ],
   events: [
     { time: now, panel: 'Kitchen', kind: 'restart', detail: 'crash' },
@@ -53,14 +58,20 @@ function serve(route, hub) {
 /** The cards and events in English. */
 async function checkEnglish(page) {
   await page.selectOption('#language', 'en');
-  const cards = await page.locator('.card').allInnerTexts();
+  const cards = await page.locator('#panels .card').allInnerTexts();
   assert.equal(cards.length, 4);
   for (const text of ['Online', 'ALERT', '0.7.0', '3 d 4 h', 'program error', '-85 dBm', '30.3 KB', 'fuel prices: 4', 'fuel prices: 60 min']) {
     assert.ok(cards[0].includes(text), `no "${text}" in: ${cards[0]}`);
   }
   assert.ok(cards[1].includes('No answer') && cards[1].includes('password') && cards[1].includes('not known'));
-  assert.ok(!/undefined|null|NaN/.test(cards.join()), cards.join());
+  assert.ok(cards[0].includes('limits: the Home server screen is off'), cards[0]);
+  const sources = await page.locator('#sources .card').allInnerTexts();
+  for (const text of ['fresh data', 'On battery', '1:42 h', '–']) assert.ok(sources[0].includes(text), sources[0]);
+  assert.ok(/4[23] %/.test(sources[0]), sources[0]);
+  assert.ok(sources[1].includes('no data yet') && sources[1].includes('no route'));
+  assert.ok(!/undefined|null|NaN/.test(cards.join() + sources.join()), cards.join() + sources.join());
   assert.ok(cards[2].includes('First request'));
+  assert.ok(cards[3].includes('pve: old data'), cards[3]);
   assert.ok(cards[3].includes('Missed the last request') && !cards[3].includes('ALERT'));
   assert.equal(await page.innerText('#summary'), '2 of 4 online');
   assert.ok((await page.locator('#events li').first().innerText()).includes('stopped answering'), 'the newest event is first');
@@ -91,10 +102,11 @@ async function checkLostHub(page, hub) {
     await page.selectOption('#language', language);
     assert.equal(await page.innerText('#summary'), '');
     assert.equal(await page.locator('.card .good, .card .state.bad').count(), 0, `${language}: an old state looks new`);
-    assert.equal(await page.locator('.card.old').count(), 4);
+    assert.equal(await page.locator('.card.old').count(), 6);
     assert.equal(await first.locator('.state').innerText(), unknown);
     assert.equal(await first.locator('dd').nth(1).innerText(), unknown, 'the alert, after the time of the last answer');
     assert.ok((await first.innerText()).includes('0.6.2'), 'the other values stay');
+    assert.ok((await first.innerText()).includes(`limits: ${unknown}`), 'what it shows is not known either');
   }
   hub.alive = true;
   await page.clock.runFor(11000);

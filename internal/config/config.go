@@ -1,7 +1,7 @@
-// Package config reads the file with the list of panels.
+// Package config reads the file with the panels and the sources of values.
 //
-// The file has the same format as panels.json of tools/panels.py in the
-// USP Mini repository, so one file can serve both programs.
+// The list of panels has the same format as panels.json of tools/panels.py
+// in the USP Mini repository, so one file can serve both programs.
 package config
 
 import (
@@ -35,8 +35,16 @@ type Panel struct {
 	User string `json:"user"`
 }
 
-// Load reads the file and checks every panel in it.
-func Load(path string) ([]Panel, error) {
+// File is everything that the file can hold. Only the panels are needed.
+type File struct {
+	Panels   []Panel             `json:"panels"`
+	Language string              `json:"language"` // of the values on the panels
+	Sources  map[string]Source   `json:"sources"`
+	Show     map[string][]string `json:"show"` // panel name: its sources
+}
+
+// Load reads the file and checks everything in it.
+func Load(path string) (*File, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -52,11 +60,9 @@ func Load(path string) ([]Panel, error) {
 	return parse(raw)
 }
 
-// parse turns the text of the file into a checked list of panels.
-func parse(raw []byte) ([]Panel, error) {
-	var file struct {
-		Panels []Panel `json:"panels"`
-	}
+// parse turns the text of the file into checked values.
+func parse(raw []byte) (*File, error) {
+	var file File
 	// Some Windows editors put an invisible mark at the start of the file.
 	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -73,7 +79,10 @@ func parse(raw []byte) ([]Panel, error) {
 	if len(file.Panels) > maxPanels {
 		return nil, fmt.Errorf("more than %d panels", maxPanels)
 	}
-	return file.Panels, checkAll(file.Panels)
+	if err := checkAll(file.Panels); err != nil {
+		return nil, err
+	}
+	return &file, checkSources(&file)
 }
 
 // checkAll checks the panels one by one and fills in the usual login name.
