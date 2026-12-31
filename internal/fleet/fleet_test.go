@@ -15,7 +15,7 @@ import (
 var start = time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 
 // one makes a fleet of a single panel that is not asked by itself.
-func one() *Fleet { return New([]config.Panel{{Name: "Kitchen", Host: "a"}}, nil, nil) }
+func one() *Fleet { return New([]config.Panel{{Name: "Kitchen", Host: "a"}}, nil, nil, nil) }
 
 // good is an answer of a panel that works for `uptime` seconds.
 func good(uptime int64) panel.Status {
@@ -118,9 +118,10 @@ func TestEventsAreLimited(t *testing.T) {
 
 // slowReader never answers for the panel "stuck" and counts the others.
 type slowReader struct {
-	asked chan string
-	shown []string // what the panel "fine" has got
-	busy  error    // its answer to the values
+	asked  chan string
+	shown  []string // what the panel "fine" has got
+	busy   error    // its answer to the values
+	events []string // the lists of events it has got
 }
 
 // turns is a board with values for one panel only.
@@ -138,6 +139,11 @@ func (r *slowReader) Show(_ context.Context, target config.Panel, body []byte) e
 	return r.busy
 }
 
+func (r *slowReader) SendEvents(_ context.Context, target config.Panel, list string) error {
+	r.events = append(r.events, target.Name+": "+list)
+	return r.busy
+}
+
 func (r *slowReader) Read(ctx context.Context, target config.Panel) (panel.Status, error) {
 	if target.Name == "stuck" {
 		<-ctx.Done()
@@ -150,7 +156,7 @@ func (r *slowReader) Read(ctx context.Context, target config.Panel) (panel.Statu
 func TestStuckPanelDoesNotDelayOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		reader := &slowReader{asked: make(chan string, 100), busy: panel.ErrOff}
-		f := New([]config.Panel{{Name: "stuck"}, {Name: "fine"}}, reader, turns{})
+		f := New([]config.Panel{{Name: "stuck"}, {Name: "fine"}}, reader, turns{}, &lists{})
 		ctx, cancel := context.WithTimeout(context.Background(), 10*Interval+time.Second)
 		defer cancel()
 		f.Run(ctx)
@@ -184,7 +190,7 @@ func (o *oneTurn) Next(string, time.Time) values.Turn {
 // the panel shows the last ones.
 func TestShownValuesEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{})
+		f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{}, &lists{})
 		reason := func() string {
 			entries, _ := f.Snapshot(time.Now())
 			if entries[0].Shown == nil {
@@ -209,7 +215,7 @@ func TestShownValuesEnd(t *testing.T) {
 }
 
 func TestShownValuesAfterLossAndRestart(t *testing.T) {
-	f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{})
+	f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{}, &lists{})
 	now := time.Now()
 	f.answered(0, good(1000), now)
 	f.show(t.Context(), 0)
@@ -221,4 +227,47 @@ func TestShownValuesAfterLossAndRestart(t *testing.T) {
 	if entries, _ := f.Snapshot(now); entries[0].Shown != nil {
 		t.Errorf("after a restart: %+v", entries[0].Shown)
 	}
+}
+
+// lists is a set of calendars with one list for every panel.
+type lists struct{ text string }
+
+func (l *lists) List(string, time.Time) string { return l.text }
+
+func TestEventsAreSentWhenNeeded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, calendars := &slowReader{}, &lists{}
+		f := New([]config.Panel{{Name: "Kitchen"}}, client, turns{}, calendars)
+		uptime := int64(1000)
+		// step lets time pass, then the panel answers and gets its list.
+		step := func(name string, after time.Duration, want int) {
+			t.Helper()
+			time.Sleep(after)
+			uptime += int64(after.Seconds())
+			f.answered(0, good(uptime), time.Now())
+			client.events = nil
+			f.sendEvents(t.Context(), 0)
+			if len(client.events) != want {
+				t.Errorf("%s: sent %d times", name, len(client.events))
+			}
+		}
+		step("no calendar was read", 0, 0)
+		calendars.text = "a\nb"
+		step("the first list", time.Minute, 1)
+		if entries, _ := f.Snapshot(time.Now()); entries[0].Events.Count != 2 {
+			t.Errorf("wrong count: %+v", entries[0].Events)
+		}
+		step("the same list", time.Minute, 0)
+		step("the same list an hour later", time.Hour, 1)
+		calendars.text = "\n"
+		step("no events any more", time.Minute, 1)
+		client.busy = panel.ErrBusy
+		calendars.text = "c"
+		step("the panel is busy", time.Minute, 1)
+		client.busy = panel.ErrRefused
+		step("a minute later it refuses", time.Minute, 1)
+		step("it is not asked every minute", time.Minute, 0)
+		uptime = 0
+		step("after a restart", time.Minute, 1)
+	})
 }

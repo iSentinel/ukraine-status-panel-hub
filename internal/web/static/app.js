@@ -103,7 +103,7 @@ function card(panel) {
   if (panel.reason) made.append(element('p', look, texts[panel.reason]));
   if (!panel.status) return made;
   made.append(element('p', 'big', alertText(alert)));
-  const lines = [isOld && [texts.seen, moment(panel.seen)], ...rows(panel.status), shownRow(panel)].filter(Boolean);
+  const lines = [isOld && [texts.seen, moment(panel.seen)], ...rows(panel.status), shownRow(panel), eventsRow(panel)].filter(Boolean);
   const isDetail = ([, , colour, detail]) => detail && !colour;
   made.append(table(lines.filter((line) => !isDetail(line))), details(panel.name, lines.filter(isDetail)));
   return made;
@@ -138,6 +138,13 @@ function shownRow(panel) {
   return [texts.shows, `${source}: ${text}`, 'warn'];
 }
 
+/** The events of the calendars on the panel, and why it did not take them. */
+function eventsRow(panel) {
+  if (!panel.calendar) return null;
+  const { count, reason } = panel.calendar;
+  return reason ? [texts.calendarsTab, texts.eventsReasons[reason] || texts[reason], 'warn'] : [texts.calendarsTab, texts.eventCount(count)];
+}
+
 /** One value of a source as a text; a value that is not known is a dash. */
 function valueText(item) {
   if (item.v === null) return '–';
@@ -146,15 +153,29 @@ function valueText(item) {
   return item.u ? `${value} ${item.u}` : value;
 }
 
+/** The start of a card for data that the Hub reads itself. */
+function dataCard(title, isFresh, isRead) {
+  const made = element('article', isFresh ? 'card' : 'card old');
+  const top = element('div', 'top');
+  const state = isRead ? (isFresh ? 'freshValues' : 'oldValues') : 'noValues';
+  top.append(element('h3', '', title), element('span', `state ${isFresh ? 'good' : ''}`, texts[state]));
+  made.append(top);
+  return made;
+}
+
+/** The card of one calendar. */
+function calendarCard(calendar) {
+  const made = dataCard(calendar.name, calendar.seen && !calendar.error && !lost, calendar.seen);
+  if (calendar.error) made.append(element('p', 'warn', calendar.error));
+  if (calendar.seen) made.append(table([[texts.nextDays, texts.eventCount(calendar.count)], [texts.seen, moment(calendar.seen)]]));
+  return made;
+}
+
 /** The card of one source of values. */
 function sourceCard(source) {
   const isFresh = source.fresh && !lost;
-  const made = element('article', isFresh ? 'card' : 'card old');
-  const top = element('div', 'top');
-  const state = source.screen ? (isFresh ? 'freshValues' : 'oldValues') : 'noValues';
-  top.append(element('h3', '', source.screen ? source.screen.title : source.name),
-    element('span', `state ${isFresh ? 'good' : ''}`, texts[state]));
-  made.append(top, element('p', 'address', [source.name, source.screen?.status].filter(Boolean).join(' · ')));
+  const made = dataCard(source.screen ? source.screen.title : source.name, isFresh, source.screen);
+  made.append(element('p', 'address', [source.name, source.screen?.status].filter(Boolean).join(' · ')));
   if (source.error) made.append(element('p', 'warn', source.error));
   // The colour of an old value would say something about now.
   const looks = isFresh ? { ok: 'good', warn: 'warn', bad: 'bad' } : {};
@@ -222,9 +243,9 @@ function eventLine(event) {
   return line;
 }
 
-/** The Hub without sources of values has no such line in the menu. */
-function showValuesLink(isShown) {
-  const link = byId('valuesLink');
+/** Hides the line of the menu for a part of the page that is not in use. */
+function showLink(name, isShown) {
+  const link = byId(name);
   if (link.hidden !== isShown) return;
   link.hidden = !isShown;
   openPart(); // the address may name this part
@@ -243,7 +264,9 @@ function draw() {
   byId('summary').textContent = lost ? '' : texts.summary(online, panels.length);
   byId('tiles').replaceChildren(...tiles(panels));
   byId('panels').replaceChildren(...panels.map(card));
-  showValuesLink(data.sources.length > 0);
+  showLink('valuesLink', data.sources.length > 0);
+  showLink('calendarsLink', data.calendars.length > 0);
+  byId('calendarCards').replaceChildren(...data.calendars.map(calendarCard));
   byId('sources').replaceChildren(...data.sources.map(sourceCard));
   const lines = data.events.toReversed().map(eventLine);
   byId('lines').replaceChildren(...(lines.length ? lines : [element('li', '', texts.noEvents)]));

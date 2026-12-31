@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
@@ -32,7 +33,7 @@ func ask(password, method, path string, change func(*http.Request)) *httptest.Re
 	recorder := httptest.NewRecorder()
 	board := values.NewBoard([]string{"ups", "limits"}, nil)
 	options := Options{"1.2.3", password, testKey, map[string]bool{"limits": true}}
-	Handler(fixed{}, board, options).ServeHTTP(recorder, request)
+	Handler(fixed{}, board, calendar.NewBoard(nil, time.UTC), options).ServeHTTP(recorder, request)
 	return recorder
 }
 

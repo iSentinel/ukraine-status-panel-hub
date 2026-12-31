@@ -20,15 +20,19 @@ const now = '2026-12-31T12:00:00Z';
 const reply = {
   version: 'test', now,
   panels: [
-    { name: 'Kitchen', host: '192.168.1.50', state: 'online', reason: '', seen: now, status, shown: { source: 'limits', reason: 'off' } },
+    { name: 'Kitchen', host: '192.168.1.50', state: 'online', reason: '', seen: now, status, shown: { source: 'limits', reason: 'off' }, calendar: { count: 5, reason: '' } },
     { name: EVIL, host: '192.168.1.51', state: 'offline', reason: 'login', seen: now, status: old },
     { name: 'New', host: '192.168.1.52', state: 'waiting', reason: '', seen: null, status: null },
-    { name: 'Missed', host: '192.168.1.53', state: 'online', reason: 'no-answer', seen: now, status: old, shown: { source: 'pve', reason: 'old' } },
+    { name: 'Missed', host: '192.168.1.53', state: 'online', reason: 'no-answer', seen: now, status: old, shown: { source: 'pve', reason: 'old' }, calendar: { count: 0, reason: 'refused' } },
   ],
   sources: [
     { name: 'limits', seen: now, fresh: true, error: '', screen: { title: EVIL, status: 'On battery', items: [
       { name: 'Claude', v: 42.5, u: '%', d: 0, st: 'warn' }, { name: 'Codex', v: null, u: '%' }, { name: 'Left', v: '1:42', u: 'h', st: 'ok' }] } },
     { name: 'pve', seen: null, fresh: false, error: 'no route', screen: null },
+  ],
+  calendars: [
+    { name: 'home', count: 5, seen: now, error: '' },
+    { name: EVIL, count: 0, seen: null, error: 'the calendar answered HTTP 404' },
   ],
   events: [
     { time: now, panel: 'Kitchen', kind: 'restart', detail: 'crash' },
@@ -72,6 +76,7 @@ async function checkEnglish(page) {
   }
   assert.ok(!(await page.locator('#sources').isVisible()), 'the values have a part of their own');
   await page.click('.tile[href="#values"]');
+  await page.locator('#sources').waitFor({ state: 'visible' });
   const sources = await page.locator('#sources .card').allInnerTexts();
   for (const text of ['fresh data', 'On battery', '1:42 h', '–']) assert.ok(sources[0].includes(text), sources[0]);
   assert.ok(/4[23] %/.test(sources[0]), sources[0]);
@@ -81,7 +86,14 @@ async function checkEnglish(page) {
   assert.ok(cards[3].includes('pve: old data'), cards[3]);
   assert.ok(cards[3].includes('Missed the last request') && !cards[3].includes('ALERT'));
   assert.equal(await page.innerText('#summary'), '2 of 4 online');
+  assert.ok(/Calendars\s+5/.test(cards[0]) && cards[3].includes('has no calendar events'), cards.join());
+  await page.click('nav a[href="#calendars"]');
+  await page.locator('#calendars').waitFor({ state: 'visible' });
+  const calendars = await page.locator('#calendarCards .card').allInnerTexts();
+  assert.ok(calendars[0].includes('fresh data') && /30 days\s+5/.test(calendars[0]), calendars[0]);
+  assert.ok(calendars[1].includes('no data yet') && calendars[1].includes('HTTP 404'), calendars[1]);
   await page.click('nav a[href="#events"]');
+  await page.locator('#events').waitFor({ state: 'visible' });
   assert.ok((await page.locator('#events li').first().innerText()).includes('stopped answering'), 'the newest event is first');
   await page.click('nav a[href="#state"]');
 }
@@ -93,7 +105,7 @@ async function checkRest(page) {
   await page.waitForSelector('.card');
   assert.equal(await page.innerText('#summary'), 'На связи 2 из 4');
   await page.setViewportSize({ width: 320, height: 700 });
-  for (const part of ['values', 'events', 'state']) {
+  for (const part of ['values', 'calendars', 'events', 'state']) {
     await page.click(`nav a[href="#${part}"]`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `sideways scroll: ${part}`);
   }
@@ -148,7 +160,7 @@ async function checkLostHub(page, hub) {
     await page.selectOption('#language', language);
     assert.equal(await page.innerText('#summary'), '');
     assert.equal(await page.locator('.card .good, .card .state.bad').count(), 0, `${language}: an old state looks new`);
-    assert.equal(await page.locator('.card.old').count(), 6);
+    assert.equal(await page.locator('.card.old').count(), 8);
     await page.click('nav a[href="#values"]');
     await page.locator('#sources').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#sources .good, #sources dd.warn').count(), 0, 'the values are not fresh either');

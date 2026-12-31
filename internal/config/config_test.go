@@ -95,6 +95,32 @@ func TestSources(t *testing.T) {
 	}
 }
 
+func TestCalendars(t *testing.T) {
+	const file = `{"panels":[{"name":"a","host":"b"}],%s}`
+	read, err := parse(fmt.Appendf(nil, file, `"calendars":{"my-work":{"panels":["a"]},"x":{"panels":["a"],"remind":-1}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Timezone != "Europe/Kyiv" || *read.Calendars["my-work"].Remind != 30 || *read.Calendars["x"].Remind != -1 {
+		t.Errorf("wrong calendars: %+v", read)
+	}
+	if LinkVariable("my-work") != "USP_HUB_CALENDAR_MY_WORK" {
+		t.Error(LinkVariable("my-work"))
+	}
+	for name, text := range map[string]string{
+		"time zone":     `"timezone":"Kyiv"`,
+		"name":          `"calendars":{"A":{"panels":["a"]}}`,
+		"no panel":      `"calendars":{"a":{}}`,
+		"unknown panel": `"calendars":{"a":{"panels":["b"]}}`,
+		"long reminder": `"calendars":{"a":{"panels":["a"],"remind":10081}}`,
+		"link inside":   `"calendars":{"a":{"panels":["a"],"link":"https://b"}}`,
+	} {
+		if _, err := parse(fmt.Appendf(nil, file, text)); err == nil {
+			t.Errorf("%s: the file was taken", name)
+		}
+	}
+}
+
 func TestLoad(t *testing.T) {
 	if _, err := Load("../../panels.example.json"); err != nil {
 		t.Errorf("the example file is wrong: %v", err)

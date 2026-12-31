@@ -22,6 +22,7 @@ import (
 const (
 	statusPath     = "/api/status"
 	widgetsPath    = "/api/widgets"
+	eventsPath     = "/api/events"
 	connectTimeout = 4 * time.Second
 	replyTimeout   = 8 * time.Second // the whole request, the login included
 	maxReplyBytes  = 32 * 1024       // the largest status reply accepted
@@ -106,9 +107,19 @@ func (c *Client) Read(ctx context.Context, target config.Panel) (Status, error) 
 
 // Show sends values to the "Home server" screen of one panel.
 func (c *Client) Show(ctx context.Context, target config.Panel, body []byte) error {
+	return c.post(ctx, target, widgetsPath, body)
+}
+
+// SendEvents replaces the list of calendar events of one panel.
+func (c *Client) SendEvents(ctx context.Context, target config.Panel, list string) error {
+	return c.post(ctx, target, eventsPath, []byte(list))
+}
+
+// post sends data to a panel and turns its answer into an error or nil.
+func (c *Client) post(ctx context.Context, target config.Panel, path string, body []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
 	defer cancel()
-	reply, err := c.ask(ctx, target, http.MethodPost, widgetsPath, body)
+	reply, err := c.ask(ctx, target, http.MethodPost, path, body)
 	if err != nil {
 		return err
 	}
@@ -123,7 +134,7 @@ func (c *Client) Show(ctx context.Context, target config.Panel, body []byte) err
 	case http.StatusServiceUnavailable:
 		return ErrBusy
 	default:
-		// The panel says in a few words what is wrong with the values.
+		// The panel says in a few words what is wrong with the data.
 		why, _ := io.ReadAll(io.LimitReader(reply.Body, 200))
 		return fmt.Errorf("%w: HTTP %d %s", ErrRefused, reply.StatusCode, why)
 	}
@@ -147,8 +158,11 @@ func (c *Client) send(ctx context.Context, target config.Panel, method, path str
 	if err != nil {
 		return nil, err
 	}
-	if body != nil {
+	switch path {
+	case widgetsPath:
 		request.Header.Set("Content-Type", "application/json")
+	case eventsPath:
+		request.Header.Set("Content-Type", "text/plain; charset=utf-8")
 	}
 	if challenge != "" {
 		if err := login(request, challenge, target.User, c.password); err != nil {
