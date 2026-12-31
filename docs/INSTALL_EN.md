@@ -83,7 +83,11 @@ When there are passwords, write the two variables into
   turns to "not known" as soon as a request fails. The Hub is not an alert
   system: follow the official signals.
 - **What happened.** Panels that stopped answering, came back, restarted (with
-  the reason) or got new firmware. The last 200 events, until the Hub restarts.
+  the reason) or got new firmware. The last 200 events.
+- **History.** Free memory, Wi-Fi signal and lost requests for a day, a week or
+  a month. The Hub keeps 30 days: about 0.5 MB for a panel. The service of
+  Debian stores them in `/var/lib/usp-hub`, Docker in the volume `history`. A
+  Hub started by hand needs `-data FOLDER`, otherwise the history ends with it.
 
 ## Safety
 
@@ -96,6 +100,6 @@ When there are passwords, write the two variables into
 
 ## Remove
 
-Docker: `docker compose down`. Debian: `sudo systemctl disable --now usp-hub`,
-then delete `/usr/local/bin/usp-hub`, `/etc/usp-hub` and
+Docker: `docker compose down -v` (`-v` deletes the history too). Debian: `sudo systemctl disable --now usp-hub`,
+then delete `/usr/local/bin/usp-hub`, `/etc/usp-hub`, `/var/lib/usp-hub` and
 `/etc/systemd/system/usp-hub.service`.

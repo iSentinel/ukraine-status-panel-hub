@@ -25,6 +25,7 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/source"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
@@ -65,7 +66,7 @@ More: docs/INSTALL_EN.md
 
 // options are the values from the command line and the environment.
 type options struct {
-	panels, listen             string
+	panels, listen, data       string
 	debug, showVersion         bool
 	panelPassword, hubPassword string
 	proxmoxToken, valuesKey    string
@@ -79,6 +80,7 @@ func readOptions() options {
 	var o options
 	flag.StringVar(&o.panels, "panels", "panels.json", "the file with the panels and the sources of values")
 	flag.StringVar(&o.listen, "listen", ":8080", "address and port of the page")
+	flag.StringVar(&o.data, "data", "", "folder for the history; without it the history ends with the Hub")
 	flag.BoolVar(&o.debug, "debug", false, "write every failed request to the log")
 	flag.BoolVar(&o.showVersion, "version", false, "print the version and stop")
 	flag.Usage = func() {
@@ -162,16 +164,15 @@ func run(ctx context.Context, o options) error {
 	if err != nil {
 		return err
 	}
-	all := fleet.New(file.Panels, panel.NewClient(o.panelPassword), board, calendars)
-	server := &http.Server{
-		Addr:              o.listen,
-		Handler:           web.Handler(all, board, calendars, web.Options{Version: version, Password: o.hubPassword, Key: o.valuesKey, Senders: senders}),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       time.Minute,
-		MaxHeaderBytes:    16 * 1024,
+	past, err := history.Open(o.data, time.Now())
+	if err != nil {
+		return fmt.Errorf("the folder for the history: %w", err)
 	}
+	defer past.Close()
+	all := fleet.New(file.Panels, panel.NewClient(o.panelPassword), board, calendars, past)
+	handler := web.Handler(all, board, calendars, past,
+		web.Options{Version: version, Password: o.hubPassword, Key: o.valuesKey, Senders: senders})
+	server := newServer(o.listen, handler)
 	go all.Run(ctx)
 	context.AfterFunc(ctx, func() { shutdown(server) })
 	slog.Info("USP Hub started", "version", version, "panels", len(file.Panels), "sources", len(file.Sources), "listen", o.listen)
@@ -179,6 +180,19 @@ func run(ctx context.Context, o options) error {
 		return err
 	}
 	return nil
+}
+
+// newServer makes the web server with limits for slow or large requests.
+func newServer(address string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              address,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    16 * 1024,
+	}
 }
 
 // shutdown lets the requests that are being answered come to their end.

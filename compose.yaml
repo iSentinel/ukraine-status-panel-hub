@@ -9,6 +9,7 @@ services:
       - "8080:8080"
     volumes:
       - ./panels.json:/config/panels.json:ro
+      - history:/data
     environment:
       USP_PANEL_PASSWORD: ${USP_PANEL_PASSWORD:-}
       USP_HUB_PASSWORD: ${USP_HUB_PASSWORD:-}
@@ -21,3 +22,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 64m
+
+# The history of the panels. "docker compose down -v" deletes it.
+volumes:
+  history:

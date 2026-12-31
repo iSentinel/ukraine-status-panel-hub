@@ -40,6 +40,13 @@ const reply = {
   ],
 };
 
+/** Made-up points; the panel with the name that looks like code has none. */
+function graphs(query) {
+  const second = Date.parse(now) / 1000;
+  const points = [{ t: second - 900, h: 30720, s: -60, n: 5 }, { t: second - 600, n: 5, f: 5 }, { t: second - 300, h: 20480, s: -70, n: 5, f: 1 }];
+  return { step: Number(query.get('days')) * 300, points: query.get('panel') === EVIL ? [] : points };
+}
+
 /** All keys of an object with the keys inside its objects. */
 const keys = (object, before = '') => Object.entries(object).flatMap(([key, value]) =>
   (typeof value === 'object' ? keys(value, `${before}${key}.`) : `${before}${key}`)).sort();
@@ -53,7 +60,9 @@ function checkTexts() {
 
 /** Answers the requests of the page from the files and the reply above. */
 function serve(route, hub) {
-  const name = new URL(route.request().url()).pathname;
+  const url = new URL(route.request().url());
+  const name = url.pathname;
+  if (name === '/api/history') return hub.alive ? route.fulfill({ json: graphs(url.searchParams) }) : route.abort();
   if (name === '/api/panels') return hub.alive ? route.fulfill({ json: { ...reply, panels: hub.panels } }) : route.abort();
   const file = path.join(STATIC, name === '/' ? 'index.html' : name);
   return route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(file)] });
@@ -98,6 +107,29 @@ async function checkEnglish(page) {
   await page.click('nav a[href="#state"]');
 }
 
+/** The graphs of a panel, the value under the pointer and by the keys, the table. */
+async function checkHistory(page) {
+  await page.click('nav a[href="#history"]');
+  const cards = page.locator('#charts .card');
+  await cards.nth(2).waitFor();
+  const texts = await cards.allInnerTexts();
+  for (const [index, text] of ['20.0 KB', '-70 dBm', '100 %'].entries()) assert.ok(texts[index].includes(`Worst value: ${text}`), texts[index]);
+  const line = await cards.first().locator('.line').getAttribute('d');
+  assert.equal(line.split('M').length - 1, 2, 'a missing value breaks the line');
+  assert.equal(await cards.nth(2).locator('.bar').count(), 2);
+  await cards.first().locator('.chart').hover({ position: { x: 5, y: 50 } });
+  assert.ok((await page.innerText('.tip')).startsWith('30.0 KB'), 'the nearest value');
+  await cards.first().locator('.plot').press('ArrowRight');
+  assert.ok((await page.innerText('.tip')).startsWith('20.0 KB'), 'the next known value');
+  await cards.first().locator('summary').click();
+  await cards.first().locator('td').first().waitFor();
+  assert.deepEqual(await cards.first().locator('td:last-child').allInnerTexts(), ['20.0 KB', '–', '30.0 KB']);
+  await page.selectOption('#historyPanel', EVIL);
+  await page.locator('#historyNote', { hasText: 'No history yet' }).waitFor();
+  assert.equal(await cards.count(), 0);
+  await page.click('nav a[href="#state"]');
+}
+
 /** The chosen language stays, a phone has no sideways scroll, names never run as code. */
 async function checkRest(page) {
   await page.selectOption('#language', 'ru');
@@ -105,7 +137,7 @@ async function checkRest(page) {
   await page.waitForSelector('.card');
   assert.equal(await page.innerText('#summary'), 'На связи 2 из 4');
   await page.setViewportSize({ width: 320, height: 700 });
-  for (const part of ['values', 'calendars', 'events', 'state']) {
+  for (const part of ['values', 'calendars', 'history', 'events', 'state']) {
     await page.click(`nav a[href="#${part}"]`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `sideways scroll: ${part}`);
   }
@@ -188,11 +220,12 @@ async function main() {
     const page = await browser.newPage();
     const hub = { alive: true, panels: reply.panels };
     page.on('pageerror', (error) => { throw error; });
-    await page.clock.install();
+    await page.clock.install({ time: new Date(now) });
     await page.route('**/*', (route) => serve(route, hub));
     await page.goto('http://hub.local/');
     await page.waitForSelector('.card');
     await checkEnglish(page);
+    await checkHistory(page);
     await checkRest(page);
     await checkLostHub(page, hub);
     await page.selectOption('#language', 'en');

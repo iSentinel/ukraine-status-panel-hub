@@ -15,7 +15,9 @@ import (
 var start = time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 
 // one makes a fleet of a single panel that is not asked by itself.
-func one() *Fleet { return New([]config.Panel{{Name: "Kitchen", Host: "a"}}, nil, nil, nil) }
+func one() *Fleet {
+	return New([]config.Panel{{Name: "Kitchen", Host: "a"}}, nil, nil, nil, &noHistory{})
+}
 
 // good is an answer of a panel that works for `uptime` seconds.
 func good(uptime int64) panel.Status {
@@ -107,11 +109,11 @@ func TestFirmwareChange(t *testing.T) {
 
 func TestEventsAreLimited(t *testing.T) {
 	f := one()
-	for i := range maxEvents + 50 {
+	for i := range MaxEvents + 50 {
 		f.note(start, "Kitchen", Restarted, fmt.Sprint(i))
 	}
 	_, events := f.Snapshot(start)
-	if len(events) != maxEvents || events[0].Detail != "50" {
+	if len(events) != MaxEvents || events[0].Detail != "50" {
 		t.Errorf("%d events, the first is %q", len(events), events[0].Detail)
 	}
 }
@@ -156,7 +158,7 @@ func (r *slowReader) Read(ctx context.Context, target config.Panel) (panel.Statu
 func TestStuckPanelDoesNotDelayOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		reader := &slowReader{asked: make(chan string, 100), busy: panel.ErrOff}
-		f := New([]config.Panel{{Name: "stuck"}, {Name: "fine"}}, reader, turns{}, &lists{})
+		f := New([]config.Panel{{Name: "stuck"}, {Name: "fine"}}, reader, turns{}, &lists{}, &noHistory{})
 		ctx, cancel := context.WithTimeout(context.Background(), 10*Interval+time.Second)
 		defer cancel()
 		f.Run(ctx)
@@ -190,7 +192,7 @@ func (o *oneTurn) Next(string, time.Time) values.Turn {
 // the panel shows the last ones.
 func TestShownValuesEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{}, &lists{})
+		f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{}, &lists{}, &noHistory{})
 		reason := func() string {
 			entries, _ := f.Snapshot(time.Now())
 			if entries[0].Shown == nil {
@@ -215,7 +217,7 @@ func TestShownValuesEnd(t *testing.T) {
 }
 
 func TestShownValuesAfterLossAndRestart(t *testing.T) {
-	f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{}, &lists{})
+	f := New([]config.Panel{{Name: "Kitchen"}}, &slowReader{}, &oneTurn{}, &lists{}, &noHistory{})
 	now := time.Now()
 	f.answered(0, good(1000), now)
 	f.show(t.Context(), 0)
@@ -237,7 +239,7 @@ func (l *lists) List(string, time.Time) string { return l.text }
 func TestEventsAreSentWhenNeeded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client, calendars := &slowReader{}, &lists{}
-		f := New([]config.Panel{{Name: "Kitchen"}}, client, turns{}, calendars)
+		f := New([]config.Panel{{Name: "Kitchen"}}, client, turns{}, calendars, &noHistory{})
 		uptime := int64(1000)
 		// step lets time pass, then the panel answers and gets its list.
 		step := func(name string, after time.Duration, want int) {
@@ -269,5 +271,43 @@ func TestEventsAreSentWhenNeeded(t *testing.T) {
 		step("it is not asked every minute", time.Minute, 0)
 		uptime = 0
 		step("after a restart", time.Minute, 1)
+	})
+}
+
+// noHistory counts what it would have to keep.
+type noHistory struct {
+	polls, failures int
+	events, before  []Event
+}
+
+func (h *noHistory) Poll(_ string, status *panel.Status, _ time.Time) {
+	h.polls++
+	if status == nil {
+		h.failures++
+	}
+}
+func (h *noHistory) Event(event Event) { h.events = append(h.events, event) }
+func (h *noHistory) Events() []Event   { return h.before }
+
+// lostReader answers nothing.
+type lostReader struct{ slowReader }
+
+func (*lostReader) Read(context.Context, config.Panel) (panel.Status, error) {
+	return panel.Status{}, panel.ErrNoAnswer
+}
+
+func TestHistoryGetsEverything(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		history := &noHistory{before: []Event{{Panel: "Kitchen", Kind: CameBack}}}
+		f := New([]config.Panel{{Name: "Kitchen"}}, &lostReader{}, turns{}, &lists{}, history)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*Interval+time.Second)
+		defer cancel()
+		f.Run(ctx)
+		if history.polls != 3 || history.failures != 3 || len(history.events) != 1 {
+			t.Errorf("wrong history: %+v", history)
+		}
+		if kinds(f) != "online: offline:no-answer " {
+			t.Errorf("events %q", kinds(f))
+		}
 	})
 }

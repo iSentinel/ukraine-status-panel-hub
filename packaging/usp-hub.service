@@ -5,13 +5,15 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/usp-hub -panels /etc/usp-hub/panels.json
+ExecStart=/usr/local/bin/usp-hub -panels /etc/usp-hub/panels.json -data /var/lib/usp-hub
 # Passwords, when needed. The minus sign: the file may be missing.
 EnvironmentFile=-/etc/usp-hub/usp-hub.env
 Restart=on-failure
 RestartSec=10
-# A user of its own without rights: the Hub writes no files.
+# A user of its own without rights. It can write only to the folder with the
+# history, /var/lib/usp-hub.
 DynamicUser=yes
+StateDirectory=usp-hub
 ProtectSystem=strict
 ProtectHome=yes
 PrivateDevices=yes

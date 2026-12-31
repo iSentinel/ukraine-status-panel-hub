@@ -81,8 +81,11 @@ sudo systemctl enable --now usp-hub
   тому. Щойно запит не вдався, тут «невідомо». Hub не є системою оповіщення:
   зважайте на офіційні сигнали.
 - **Що сталося.** Кубики, які перестали відповідати, повернулися,
-  перезапустилися (з причиною) чи отримали нову прошивку. Останні 200 подій, до
-  перезапуску Hub.
+  перезапустилися (з причиною) чи отримали нову прошивку. Останні 200 подій.
+- **Історія.** Вільна пам'ять, сигнал Wi-Fi і запити без відповіді за добу,
+  тиждень або місяць. Hub зберігає 30 днів, це близько 0,5 МБ на кубик. Служба
+  Debian тримає їх у `/var/lib/usp-hub`, Docker у томі `history`. Якщо запускаєте
+  Hub вручну, додайте `-data ТЕКА`, інакше історія зникне після його зупинки.
 
 ## Безпека
 
@@ -95,6 +98,6 @@ sudo systemctl enable --now usp-hub
 
 ## Видалення
 
-Docker: `docker compose down`. Debian: `sudo systemctl disable --now usp-hub`,
-потім видаліть `/usr/local/bin/usp-hub`, `/etc/usp-hub` і
+Docker: `docker compose down -v` (`-v` видаляє й історію). Debian: `sudo systemctl disable --now usp-hub`,
+потім видаліть `/usr/local/bin/usp-hub`, `/etc/usp-hub`, `/var/lib/usp-hub` і
 `/etc/systemd/system/usp-hub.service`.

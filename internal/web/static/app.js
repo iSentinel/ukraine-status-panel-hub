@@ -270,6 +270,7 @@ function draw() {
   byId('sources').replaceChildren(...data.sources.map(sourceCard));
   const lines = data.events.toReversed().map(eventLine);
   byId('lines').replaceChildren(...(lines.length ? lines : [element('li', '', texts.noEvents)]));
+  nameHistoryPanels(data.panels.map((panel) => panel.name));
   byId('version').textContent = `USP Hub ${data.version}`;
 }
 
@@ -295,6 +296,7 @@ function setLanguage(language) {
   byId('language').value = language;
   localStorage.setItem(LANGUAGE_KEY, language);
   draw();
+  document.dispatchEvent(new Event('language'));
 }
 
 /** The language chosen before, else the one of the browser, else Ukrainian. */
@@ -304,5 +306,8 @@ function firstLanguage() {
 }
 
 byId('language').addEventListener('change', (event) => setLanguage(event.target.value));
-setLanguage(firstLanguage());
-refresh();
+// After history.js, which draws a part of the page.
+document.addEventListener('DOMContentLoaded', () => {
+  setLanguage(firstLanguage());
+  refresh();
+});
