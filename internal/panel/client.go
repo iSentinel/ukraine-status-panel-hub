@@ -122,6 +122,8 @@ func (c *Client) get(ctx context.Context, target config.Panel, path string) ([]b
 	case http.StatusOK:
 	case http.StatusUnauthorized:
 		return nil, ErrLogin
+	case http.StatusServiceUnavailable:
+		return nil, ErrBusy
 	default:
 		return nil, fmt.Errorf("%w: HTTP %d", ErrRefused, reply.StatusCode)
 	}

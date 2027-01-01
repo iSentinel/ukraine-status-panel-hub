@@ -76,7 +76,11 @@ func (n *Notifier) add(to sender) {
 func (n *Notifier) Event(event fleet.Event) {
 	switch event.Kind {
 	case fleet.WentOffline:
-		n.tell(config.AboutOffline, fmt.Sprintf(n.words.offline, event.Panel))
+		why, isKnown := n.words.lost[event.Detail]
+		if !isKnown {
+			why = n.words.lost["no-answer"]
+		}
+		n.tell(config.AboutOffline, event.Panel+": "+why)
 	case fleet.CameBack:
 		n.tell(config.AboutOffline, fmt.Sprintf(n.words.online, event.Panel))
 	case fleet.Restarted:

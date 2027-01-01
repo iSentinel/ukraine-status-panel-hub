@@ -94,7 +94,57 @@ func TestEventsOfPanels(t *testing.T) {
 	})
 	compare(t, phone.got,
 		"00:00 Kitchen: the panel does not answer\n00:00 Hall: the panel started again, it was stuck",
-		"00:01 Kitchen: the panel is back")
+		"00:01 Kitchen: the status of the panel is available again")
+}
+
+// scripted is a panel that fails with these errors, one for each request, and
+// then works. It also stands in for what the Hub would send to the panel.
+type scripted struct {
+	fleet.Client
+	failures []error
+}
+
+func (s *scripted) Read(context.Context, config.Panel) (panel.Status, error) {
+	var err error
+	if len(s.failures) > 0 {
+		err, s.failures = s.failures[0], s.failures[1:]
+	}
+	return panel.Status{Alert: "clear"}, err
+}
+
+func (*scripted) Next(string, time.Time) values.Turn { return values.Turn{} }
+func (*scripted) List(string, time.Time) string      { return "" }
+
+// toPhone is a history that keeps nothing and tells the notifier.
+type toPhone struct{ *Notifier }
+
+func (toPhone) Poll(string, *panel.Status, time.Time) {}
+func (toPhone) Events() []fleet.Event                 { return nil }
+
+// Two failures in a row make one message with their reason and one when the
+// status is there again; a single failure makes none.
+func TestWhyThereIsNoStatus(t *testing.T) {
+	for _, test := range []struct {
+		failure error
+		want    string
+	}{
+		{panel.ErrNoAnswer, "the panel does not answer"},
+		{panel.ErrLogin, "the panel answers, but its web password is missing in the Hub or wrong"},
+		{panel.ErrBusy, "the panel answers, but is too short of memory to send its status"},
+		{fmt.Errorf("%w: HTTP 403 <secret>", panel.ErrRefused), "the panel refuses the requests of the Hub"},
+		{panel.ErrBadAnswer, "the answer from the address of the panel makes no sense"},
+	} {
+		phone := &pocket{}
+		live(t, []string{config.AboutOffline}, phone, func(n *Notifier, _ *world) {
+			kitchen := &scripted{failures: []error{nil, test.failure, nil, test.failure, test.failure}}
+			all := fleet.New([]config.Panel{{Name: "Kitchen"}}, kitchen, kitchen, kitchen, toPhone{n}, nil)
+			ctx, stop := context.WithCancel(context.Background()) // of the fake time
+			defer stop()
+			go all.Run(ctx)
+			later(7 * fleet.Interval)
+		})
+		compare(t, phone.got, "00:04 Kitchen: "+test.want, "00:05 Kitchen: the status of the panel is available again")
+	}
 }
 
 func TestOnlyWhatIsWanted(t *testing.T) {

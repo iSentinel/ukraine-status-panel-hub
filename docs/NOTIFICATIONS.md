@@ -5,7 +5,7 @@ home that you want to know when you are away.
 
 | Name in the file | What it is about |
 |---|---|
-| `offline` | a panel has not answered for about two minutes, and when it is back |
+| `offline` | the Hub has had no status of a panel for two requests in a row, about two minutes, and when it is there again. The message says why: no answer, the web password, short of memory, a refusal or an answer that makes no sense |
 | `restart` | a panel started again because of a fault: a program error, it was stuck, its supply voltage dropped, the router stopped answering it. A restart that you asked for is not reported |
 | `urgent` | a UPS went to battery, and back to mains ([VALUES.md](VALUES.md)) |
 | `mains` | the power went off or came back. Only for panels that watch the mains themselves, with SvitloBot turned on. When several watch, all of them must say the same |
