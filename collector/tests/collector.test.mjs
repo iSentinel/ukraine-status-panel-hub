@@ -83,6 +83,7 @@ test("every optional field is accepted", async () => {
   assert.equal(await send(makeReport({
     crashes: 1, crash: { reason: 2, up: 77, cause: 28, at: "40201234", data: "00000000", trace: ["40201234"] },
     offline: [[3, 9000, 2, 0]],
+    unsent: 2,
     steps: { name: 1, connection: 1, tls: 1, answer: 1, refused: 1, wifi: 1, putOff: 1 },
   })), 204);
 });

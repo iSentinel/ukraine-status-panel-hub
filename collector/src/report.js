@@ -65,6 +65,7 @@ const reportShape = shape({
     { reason: whole(0, 255), up: count },
     { cause: whole(0, 255), at: address, data: address, trace: list(8, address) }),
   fails: counters(SOURCES),
+  unsent: whole(1, U32),                      // requests that the panel did not send, no failure of a source
   steps: counters(STEPS),
   on: list(FEATURES.length, oneOf(FEATURES)),
   // Hours without a connection: [hours ago, lowest free memory, losses, starts].
