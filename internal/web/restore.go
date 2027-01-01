@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	maxRestore  = 1024             // bytes of a request
-	restoreTime = 40 * time.Second // four requests to a slow panel, 8 s each
+	maxRestore  = 1024                            // bytes of a request
+	restoreTime = restore.MaxTime + 5*time.Second // the page waits longer, see copies.js
 )
 
 // Restorer puts a copy back on a panel. restore.Restorer is the real one.
@@ -39,8 +39,11 @@ func restoreCopy(restorer Restorer) http.HandlerFunc {
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, restore.ErrNoCopy), errors.Is(err, restore.ErrNoPanel):
 			http.Error(w, err.Error(), http.StatusNotFound)
-		case errors.Is(err, restore.ErrAlert), errors.Is(err, restore.ErrBusy):
+		case errors.Is(err, restore.ErrAlert), errors.Is(err, restore.ErrBusy), errors.Is(err, restore.ErrTaken):
 			http.Error(w, err.Error(), http.StatusConflict)
+		case errors.Is(err, restore.ErrUnsure):
+			slog.Warn("the panel did not confirm its settings", "panel", wanted.Panel, "error", err)
+			http.Error(w, err.Error(), http.StatusGatewayTimeout)
 		default:
 			slog.Warn("the settings were not restored", "panel", wanted.Panel, "error", err)
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)

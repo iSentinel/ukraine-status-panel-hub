@@ -24,6 +24,18 @@ var (
 	ErrNoPanel = errors.New("there is no such panel")
 	ErrBusy    = errors.New("the Hub is restoring a panel already")
 	ErrAlert   = errors.New("there is an air alert now, try again after it")
+	ErrTaken   = errors.New("this address belongs to a panel of the Hub already")
+)
+
+// ErrUnsure means that the settings were sent and the panel did not confirm
+// them. It may have taken them, so the Hub does not send them again by itself.
+var ErrUnsure = errors.New("the panel did not confirm the settings")
+
+const (
+	prepareTime = 25 * time.Second // three requests of 8 s at most and a file
+	importTime  = 10 * time.Second
+	// MaxTime is the longest time that Restore takes.
+	MaxTime = prepareTime + importTime
 )
 
 // network are the settings that decide how the panel is reached. They stay as
@@ -86,14 +98,27 @@ func (r *Restorer) Restore(ctx context.Context, name, id, host string) error {
 	if err := r.prepare(ctx, target, isNew); err != nil {
 		return err
 	}
-	if err := r.client.Import(ctx, target, body); err != nil {
+	if err := r.send(ctx, target, body); err != nil {
 		return err
 	}
 	slog.Info("settings restored", "panel", name, "copy", id, "new panel", isNew)
 	return nil
 }
 
-// target finds the panel in the list. A new one has the usual login name.
+// send gives the settings to the panel, once. It does not stop in the middle
+// when the owner closes the page.
+func (r *Restorer) send(ctx context.Context, target config.Panel, body []byte) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), importTime)
+	defer cancel()
+	err := r.client.Import(ctx, target, body)
+	if errors.Is(err, panel.ErrNoAnswer) {
+		return fmt.Errorf("%w: %w", ErrUnsure, err)
+	}
+	return err
+}
+
+// target finds the panel in the list. A new one has the usual login name and
+// an address that no panel of the list has: nothing of that one would be saved.
 func (r *Restorer) target(name, host string) (config.Panel, error) {
 	index := slices.IndexFunc(r.panels, func(one config.Panel) bool { return one.Name == name })
 	if index < 0 {
@@ -102,6 +127,9 @@ func (r *Restorer) target(name, host string) (config.Panel, error) {
 	if host == "" {
 		return r.panels[index], nil
 	}
+	if config.HasAddress(r.panels, host) {
+		return config.Panel{}, ErrTaken
+	}
 	return config.NewPanel(name, host)
 }
 
@@ -109,6 +137,8 @@ func (r *Restorer) target(name, host string) (config.Panel, error) {
 // has now: so the owner can go back. The settings of a new panel are of no use.
 // Saving takes time, so the alert is looked at once more after it.
 func (r *Restorer) prepare(ctx context.Context, target config.Panel, isNew bool) error {
+	ctx, cancel := context.WithTimeout(ctx, prepareTime)
+	defer cancel()
 	if err := r.checkAlert(ctx, target); err != nil || isNew {
 		return err
 	}

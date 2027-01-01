@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -141,6 +142,11 @@ func sameHost(host string) string {
 		return fmt.Sprintf("%s:%d", name, number)
 	}
 	return name
+}
+
+// HasAddress says whether one of the panels has this address already.
+func HasAddress(panels []Panel, host string) bool {
+	return slices.ContainsFunc(panels, func(one Panel) bool { return sameHost(one.Host) == sameHost(host) })
 }
 
 // ErrPanel means that a name or an address of a panel cannot be right.

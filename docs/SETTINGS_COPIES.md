@@ -32,6 +32,9 @@ back. Then it sends the copy, and the panel starts again.
 - The name of the panel, its Wi-Fi networks and its page password stay as they
   are, so the panel stays in reach.
 - During an air alert the Hub sends nothing: try again after it.
+- When the panel does not confirm the settings, the page says so. They may have
+  arrived all the same: wait a minute and look at the page of the panel. The Hub
+  never sends them again by itself.
 - In a group ([GROUPS.md](GROUPS.md)) restore the main panel. The others take
   its settings again anyway.
 
@@ -53,6 +56,8 @@ again: page password, SvitloBot, MQTT, alert server.
    the old one in the Hub: the name, the groups, the calendars, the values, the
    history.
 4. Type the passwords and keys on the page of the new panel.
+
+An address that belongs to a panel of the Hub already is refused.
 
 The new panel keeps its own colours of the glass, because they depend on the
 device. This needs the setup on the page ([SETUP.md](SETUP.md)). When the search

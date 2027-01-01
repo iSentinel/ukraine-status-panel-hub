@@ -2,7 +2,9 @@
 'use strict';
 
 const COPIES_MS = 300000; // the Hub makes a copy at most once a day
-const RESTORE_MS = 30000; // three requests to a slow panel
+const RESTORE_MS = 50000; // longer than restoreTime of the Hub
+
+const UNSURE = 'unsure'; // the cause of an error after which nobody knows whether the panel has the settings
 
 let copiesAsked = 0; // the number of the last request; older answers are dropped
 
@@ -44,13 +46,35 @@ async function withCopies(steps) {
   try {
     await steps();
   } catch (error) {
-    copyNote(`${texts.restore.failed} ${error.message}`, 'bad');
+    copyNote(isUnsure(error) ? texts.restore.unsure : `${texts.restore.failed} ${error.message}`, 'bad');
   }
   buttons.forEach((one) => { one.disabled = false; });
 }
 
-/** Asks the Hub to send a copy to its panel, or to a new one at `host`. */
-const sendCopy = (panel, copy, host = '') => askSetup(`api/settings/${copy.id}/restore`, 'POST', { panel: panel.name, host }, RESTORE_MS);
+/** Says whether the settings may have arrived although there is no good answer. */
+const isUnsure = (error) => error.cause === UNSURE;
+
+/** Asks the Hub to send a copy to its panel, or to a new one at `host`. It never asks twice. */
+async function sendCopy(panel, copy, host = '') {
+  try {
+    await askSetup(`api/settings/${copy.id}/restore`, 'POST', { panel: panel.name, host }, RESTORE_MS);
+  } catch (error) {
+    // Without an HTTP code the answer of the Hub itself was lost.
+    if (!error.cause || error.cause === 504) throw new Error(error.message, { cause: UNSURE });
+    throw error;
+  }
+}
+
+/** Gives a new panel the place of an old one in the setup of the Hub. */
+async function takePlace(panel, host) {
+  try {
+    const { file, revision } = await askSetup('api/setup', 'GET');
+    Object.assign(file.panels.find((one) => one.name === panel.name), { host, user: '' });
+    await askSetup('api/setup', 'PUT', { file, secrets: {}, revision });
+  } catch (error) {
+    throw new Error(`${texts.restore.noPlace(host)} ${error.message}`, { cause: error.cause });
+  }
+}
 
 /** Puts a copy back on its panel. */
 function restoreCopy(panel, copy) {
@@ -69,9 +93,7 @@ function replacePanel(panel, copy, found) {
     copyNote(texts.restore.sending);
     await sendCopy(panel, copy, found.host);
     // Only now: the main panel of a group must not share the settings of a new one.
-    const { file, revision } = await askSetup('api/setup', 'GET');
-    Object.assign(file.panels.find((one) => one.name === panel.name), { host: found.host, user: '' });
-    await askSetup('api/setup', 'PUT', { file, secrets: {}, revision });
+    await takePlace(panel, found.host);
     draft = null; // the form of the setup reads the new address
     readCopies();
     copyNote(texts.restore.replaced, 'good');
