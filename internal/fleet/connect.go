@@ -9,8 +9,11 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
 )
 
-// oldFirmware is the reason when a panel does not know a setting.
-const oldFirmware = "old-firmware"
+// The reasons when a panel took the request but not the settings.
+const (
+	oldFirmware = "old-firmware" // it does not know one of them
+	notTaken    = "not-taken"    // it has another value
+)
 
 // Connected says whether a panel took the settings that lead it to the Hub.
 type Connected struct {
@@ -31,7 +34,7 @@ func (f *Fleet) Connect(ctx context.Context, settings map[string]any) []Connecte
 
 // connect sends the settings to one panel and gives the reason of a failure. A
 // panel keeps quiet about a setting that its firmware does not know, so its
-// settings are read again.
+// settings are read again and compared.
 func (f *Fleet) connect(ctx context.Context, index int, settings map[string]any) string {
 	target := f.panels[index]
 	body, err := json.Marshal(settings)
@@ -46,14 +49,38 @@ func (f *Fleet) connect(ctx context.Context, index int, settings map[string]any)
 		slog.Warn("a panel was not connected to the Hub", "panel", target.Name, "error", err)
 		return reasonOf(err)
 	}
-	var known map[string]json.RawMessage
-	if err := json.Unmarshal(now, &known); err != nil {
+	var wanted, known map[string]any
+	if json.Unmarshal(body, &wanted) != nil || json.Unmarshal(now, &known) != nil {
 		return reasonOf(panel.ErrBadAnswer)
 	}
-	for name := range settings {
-		if known[name] == nil {
+	for name, value := range wanted {
+		has, isKnown := known[name]
+		if !isKnown {
 			return oldFirmware
+		}
+		if !hasTaken(value, has) {
+			slog.Warn("a panel has another value than the Hub sent", "panel", target.Name, "setting", name)
+			return notTaken
 		}
 	}
 	return ""
+}
+
+// hasTaken compares a setting that was sent with the one that the panel has
+// now. A panel never tells a key, only whether there is one.
+func hasTaken(wanted, has any) bool {
+	fields, isGroup := wanted.(map[string]any)
+	if !isGroup {
+		return wanted == has
+	}
+	known, _ := has.(map[string]any)
+	for name, value := range fields {
+		if name == "key" {
+			name, value = "keySet", true
+		}
+		if known[name] != value {
+			return false
+		}
+	}
+	return true
 }

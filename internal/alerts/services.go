@@ -171,9 +171,10 @@ func levelOf(name string) Level {
 }
 
 // shorten takes the level from an alert of one community that lasts too long.
+// An alert without a time may be new, so it counts in full.
 func shorten(level Level, kind string, since, now time.Time) Level {
 	isCommunity := strings.EqualFold(kind, "community") || strings.EqualFold(kind, "hromada")
-	if isCommunity && now.Sub(since) > longAlert {
+	if isCommunity && !since.IsZero() && now.Sub(since) > longAlert {
 		return Unknown
 	}
 	return level

@@ -112,6 +112,26 @@ func TestOfficialList(t *testing.T) {
 	}
 }
 
+// TestNoTime: the alert of a community without a time may have just begun.
+func TestNoTime(t *testing.T) {
+	inUA := `{"alerts":[{"alert_type":"air_raid","location_type":"hromada","location_title":"x","location_raion":"Нікопольський район","location_oblast_uid":9,"started_at":"` + recent + `"}]}`
+	for name, test := range map[string]struct {
+		read reader
+		text string
+	}{
+		"lastUpdate": {readOfficial, "[" + official("351", "Community", "AIR", "Red", recent) + "]"},
+		"started_at": {readAlertsInUA, inUA},
+	} {
+		with := `"` + name + `":"` + recent + `"`
+		for change, want := range map[string]Level{with: Red, `"other":1`: Red, `"` + name + `":null`: Red, `"` + name + `":"` + old + `"`: Unknown} {
+			got, err := test.read([]byte(strings.Replace(test.text, with, change, 1)), list(t), noon)
+			if err != nil || got[area{9, "нікопольський"}] != want {
+				t.Errorf("%s: %v %v", change, got, err)
+			}
+		}
+	}
+}
+
 // TestStrangeAnswers: never a silent all-clear.
 func TestStrangeAnswers(t *testing.T) {
 	for _, raw := range []string{``, `null`, `{}`, `{"alerts":null}`, `{"error":"x"}`, `[{"regionId":"47"}]`, `[{}]`, `{"alerts":[{}]}`,
