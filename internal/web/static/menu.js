@@ -13,6 +13,7 @@ const ICONS = {
   calendars: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   history: 'M4 4v16h17M7 15l4-5 3 3 6-7',
   statistics: 'M3 20h18M6 20v-6M11 20V9M16 20V5',
+  network: 'M3 9a13 13 0 0 1 18 0M6 12.5a8.5 8.5 0 0 1 12 0M9 16a4 4 0 0 1 6 0M12 19.5h0',
   copies: 'M8 8h12v12H8zM4 16V4h12',
   setup: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
   events: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2',

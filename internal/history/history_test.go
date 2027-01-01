@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/health"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
 )
 
@@ -137,6 +138,33 @@ func TestManyEvents(t *testing.T) {
 	if len(events) != fleet.MaxEvents || cap(events) > 2*fleet.MaxEvents ||
 		events[0].Detail != strconv.Itoa(2*fleet.MaxEvents) {
 		t.Errorf("%d events in room for %d, the first is %q", len(events), cap(events), events[0].Detail)
+	}
+}
+
+// Incidents outlive a restart too, and a bad network must not fill the memory.
+func TestIncidents(t *testing.T) {
+	folder := t.TempDir()
+	now := time.Now().UTC().Truncate(time.Second)
+	store := open(t, folder, now)
+	store.Incident(health.Incident{Time: now.Add(-keep - time.Hour), Panel: "a", Kind: health.Wifi})
+	store.Incident(health.Incident{Time: now.Add(-time.Hour), Panel: "a", Kind: health.Wifi, Seconds: 7.5, Reason: 201})
+	store.Incident(health.Incident{Time: now, Panel: "a", Kind: health.Wifi, Count: 2})
+	store = open(t, folder, now)
+	all := store.Incidents(now.Add(-2 * time.Hour))
+	if len(store.incidents) != 2 || len(all) != 2 || all[0].Seconds != 7.5 || all[0].Reason != 201 || all[1].Count != 2 {
+		t.Errorf("after a restart: %+v", all)
+	}
+	if !store.HasIncident("a", health.Wifi, now.Add(-time.Hour+time.Second), time.Second) ||
+		store.HasIncident("a", health.Wifi, now, time.Second) || // one without a known time
+		store.HasIncident("b", health.Wifi, now.Add(-time.Hour), time.Second) {
+		t.Error("a known incident is not found, or another one is")
+	}
+	full := open(t, "", now)
+	for range maxIncidents + 5 {
+		full.Incident(health.Incident{Time: now})
+	}
+	if len(full.Incidents(now)) != maxIncidents {
+		t.Errorf("%d are kept", len(full.Incidents(now)))
 	}
 }
 

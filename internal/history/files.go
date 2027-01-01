@@ -12,13 +12,15 @@ import (
 	"time"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/health"
 )
 
-// line is one line of a file: a point of a panel or an event.
+// line is one line of a file: a point of a panel, an event or an incident.
 type line struct {
-	Panel string       `json:"p,omitempty"`
-	Point *Point       `json:"v,omitempty"`
-	Event *fleet.Event `json:"e,omitempty"`
+	Panel    string           `json:"p,omitempty"`
+	Point    *Point           `json:"v,omitempty"`
+	Event    *fleet.Event     `json:"e,omitempty"`
+	Incident *health.Incident `json:"i,omitempty"`
 }
 
 // ours is the form of the file names. Other files are never read or deleted.
@@ -87,6 +89,9 @@ func (s *Store) read(name string, oldest time.Time) error {
 				s.events = slices.Delete(s.events, 0, 1)
 			}
 			s.events = append(s.events, *next.Event)
+		}
+		if next.Incident != nil && !next.Incident.Time.Before(oldest) {
+			s.addIncident(*next.Incident)
 		}
 	}
 	if errors.Is(scanner.Err(), bufio.ErrTooLong) {

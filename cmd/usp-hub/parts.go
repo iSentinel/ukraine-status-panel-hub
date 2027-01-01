@@ -16,6 +16,7 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/copies"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/health"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/notify"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
@@ -123,6 +124,7 @@ func newAlerts(secrets setup.Secrets, o options) (*alerts.Server, error) {
 type listeners struct {
 	*history.Store
 	stats *stats.Store
+	watch *health.Watcher
 	phone *notify.Notifier
 }
 
@@ -130,11 +132,13 @@ type listeners struct {
 func (l listeners) Poll(name string, status *panel.Status, now time.Time) {
 	l.Store.Poll(name, status, now)
 	l.stats.Poll(name, status, now)
+	l.watch.Poll(name, status, now)
 }
 
 // Event passes on what happened to a panel.
 func (l listeners) Event(event fleet.Event) {
 	l.Store.Event(event)
+	l.watch.Event(event)
 	l.phone.Event(event)
 }
 
@@ -159,7 +163,7 @@ func (p *parts) listen(data string) (listeners, error) {
 	if err != nil {
 		return listeners{}, fmt.Errorf("the folder for the statistics: %w", err)
 	}
-	return listeners{past, counted, p.phone}, nil
+	return listeners{past, counted, health.New(past), p.phone}, nil
 }
 
 // start begins to read the sources and the calendars until ctx ends.

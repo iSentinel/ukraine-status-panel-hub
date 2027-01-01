@@ -28,6 +28,7 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/copies"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/health"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/share"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/stats"
@@ -61,6 +62,7 @@ type Calendars interface {
 // History is the source of the graphs. history.Store is the real one.
 type History interface {
 	Read(panel string, days int, now time.Time) ([]history.Point, int64)
+	Incidents(since time.Time) []health.Incident
 }
 
 // Statistics is the source of the days. stats.Store is the real one.
@@ -121,6 +123,7 @@ func Handler(source Fleet, board Board, calendars Calendars, past History, optio
 		send(w, answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now), options.Copies != nil, options.Editor != nil, alertState(options.Alerts, now), sharedState(options.Shared, now)})
 	})
 	mux.HandleFunc("GET /api/history", graphs(past))
+	mux.HandleFunc("GET /api/network", incidents(past))
 	mux.HandleFunc("GET /api/statistics", days(options.Statistics))
 	if options.Copies != nil {
 		mux.HandleFunc("GET /api/settings", listCopies(options.Copies))
@@ -158,12 +161,31 @@ func days(all Statistics) http.HandlerFunc {
 	}
 }
 
+// daysOf reads "days", from 1 to 30. It answers itself when that is wrong.
+func daysOf(w http.ResponseWriter, r *http.Request) (int, bool) {
+	days, err := strconv.Atoi(r.FormValue("days"))
+	if err != nil || days < 1 || days > 30 {
+		http.Error(w, `"days" must be 1 to 30.`, http.StatusBadRequest)
+		return 0, false
+	}
+	return days, true
+}
+
+// incidents answers /api/network?days=1: what went wrong with the network of
+// all panels, the newest first.
+func incidents(past History) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if days, isGood := daysOf(w, r); isGood {
+			send(w, map[string]any{"incidents": health.Explain(past.Incidents(time.Now().AddDate(0, 0, -days)))})
+		}
+	}
+}
+
 // graphs answers /api/history?panel=NAME&days=1, for 1 to 30 days.
 func graphs(past History) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		days, err := strconv.Atoi(r.FormValue("days"))
-		if err != nil || days < 1 || days > 30 {
-			http.Error(w, `"days" must be 1 to 30.`, http.StatusBadRequest)
+		days, isGood := daysOf(w, r)
+		if !isGood {
 			return
 		}
 		points, step := past.Read(r.FormValue("panel"), days, time.Now())

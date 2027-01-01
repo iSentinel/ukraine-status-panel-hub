@@ -9,13 +9,15 @@ import (
 	"time"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/health"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
 )
 
 const (
-	step    = 5 * time.Minute     // of one stored point
-	keep    = 30 * 24 * time.Hour // how long everything stays
-	maxRead = 400                 // points in one answer for the page
+	step         = 5 * time.Minute     // of one stored point
+	keep         = 30 * 24 * time.Hour // how long everything stays
+	maxRead      = 400                 // points in one answer for the page
+	maxIncidents = 2000                // of all panels, in memory
 )
 
 // Point sums up the requests of a few minutes.
@@ -46,12 +48,13 @@ func lowest[T int | int64](a, b *T) *T {
 type Store struct {
 	folder string // "" keeps everything in memory only
 
-	mu     sync.Mutex
-	points map[string][]Point // of each panel, the oldest first
-	open   map[string]Point   // the point that is still being filled
-	events []fleet.Event
-	failed bool   // the last write failed; the log gets the first failure only
-	day    string // the file that was written last
+	mu        sync.Mutex
+	points    map[string][]Point // of each panel, the oldest first
+	open      map[string]Point   // the point that is still being filled
+	events    []fleet.Event
+	incidents []health.Incident
+	failed    bool   // the last write failed; the log gets the first failure only
+	day       string // the file that was written last
 }
 
 // Open reads what the folder holds. Without a folder the store is empty.
@@ -99,6 +102,39 @@ func (s *Store) Event(event fleet.Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.write(line{Event: &event}, event.Time)
+}
+
+// Incident keeps what went wrong with a panel.
+func (s *Store) Incident(next health.Incident) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.addIncident(next)
+	s.write(line{Incident: &next}, time.Now())
+}
+
+// addIncident drops the oldest one when there are too many. The caller holds
+// the lock.
+func (s *Store) addIncident(next health.Incident) {
+	if len(s.incidents) == maxIncidents {
+		s.incidents = slices.Delete(s.incidents, 0, 1)
+	}
+	s.incidents = append(s.incidents, next)
+}
+
+// HasIncident says whether one of this kind is known within some time.
+func (s *Store) HasIncident(name string, kind health.Kind, at time.Time, within time.Duration) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.incidents, func(one health.Incident) bool {
+		return one.Panel == name && one.Kind == kind && one.Count == 0 && one.Time.Sub(at).Abs() <= within
+	})
+}
+
+// Incidents gives those since a time.
+func (s *Store) Incidents(since time.Time) []health.Incident {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(s.incidents), func(one health.Incident) bool { return one.Time.Before(since) })
 }
 
 // Events returns the events from the folder, the oldest first.

@@ -14,6 +14,7 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/copies"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/health"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/stats"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
@@ -117,6 +118,10 @@ func TestSendValues(t *testing.T) {
 // past is a history with one point.
 type past struct{}
 
+func (past) Incidents(since time.Time) []health.Incident {
+	return []health.Incident{{Time: since.Add(time.Hour), Panel: "Kitchen", Kind: health.Wifi, Seconds: 7, Reason: 201}}
+}
+
 func (past) Read(string, int, time.Time) ([]history.Point, int64) {
 	return []history.Point{{Time: 1, Asked: 5}}, 300
 }
@@ -143,6 +148,18 @@ func TestHistory(t *testing.T) {
 		}
 	}
 	if code := ask("secret", "GET", "/api/history?days=1", nil).Code; code != 401 {
+		t.Errorf("without the password: HTTP %d", code)
+	}
+}
+
+func TestNetwork(t *testing.T) {
+	for query, want := range map[string]int{"days=7": 200, "days=31": 400, "": 400} {
+		reply := ask("", "GET", "/api/network?"+query, nil)
+		if reply.Code != want || want == 200 && !strings.Contains(reply.Body.String(), `"kind":"wifi","seconds":7,"reason":201,"cause":"not-found"}]`) {
+			t.Errorf("%q: HTTP %d %s", query, reply.Code, reply.Body)
+		}
+	}
+	if code := ask("secret", "GET", "/api/network?days=1", nil).Code; code != 401 {
 		t.Errorf("without the password: HTTP %d", code)
 	}
 }
