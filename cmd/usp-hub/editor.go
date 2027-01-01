@@ -18,10 +18,11 @@ type editor struct {
 	options options
 	restart func() // starts the Hub again with the new setup
 
-	mu    sync.Mutex
-	file  *config.File
-	saved setup.Secrets // typed on the page
-	given setup.Secrets // from the environment; the page wins
+	mu      sync.Mutex
+	file    *config.File
+	saved   setup.Secrets // typed on the page
+	given   setup.Secrets // from the environment; the page wins
+	isEnded bool          // it has saved a setup; the next start has its own editor
 }
 
 // loadSetup reads the setup and the secrets. A new Hub without any file starts
@@ -67,10 +68,14 @@ func (e *editor) Setup() web.Setup {
 	return web.Setup{File: e.file, Known: known, Revision: e.store.Revision(e.file)}
 }
 
-// Save checks a new setup, writes it and starts the Hub again with it.
+// Save checks a new setup, writes it and starts the Hub again with it. It
+// works once: a slow request of this run must not write over the next one.
 func (e *editor) Save(change web.SetupChange) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.isEnded {
+		return web.ErrRestarting
+	}
 	if change.Revision != e.store.Revision(e.file) {
 		return web.ErrOldSetup
 	}
@@ -87,6 +92,7 @@ func (e *editor) Save(change web.SetupChange) error {
 	}
 	slog.Info("the setup was changed on the page")
 	e.file, e.saved = file, saved.For(file)
+	e.isEnded = true
 	e.restart()
 	return nil
 }

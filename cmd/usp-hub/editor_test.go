@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -10,6 +11,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/setup"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/web"
 )
 
 // startHub runs a Hub without panels.json and gives its address.
@@ -45,9 +49,11 @@ func ask(t *testing.T, method, url, body string) (int, string) {
 		}
 		request.SetBasicAuth("me", "secret")
 		if reply, err := http.DefaultClient.Do(request); err == nil {
-			defer reply.Body.Close()
 			text, _ := io.ReadAll(reply.Body)
-			return reply.StatusCode, string(text)
+			reply.Body.Close()
+			if reply.StatusCode != http.StatusServiceUnavailable {
+				return reply.StatusCode, string(text)
+			}
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -133,5 +139,68 @@ func TestEmptyListNeedsAPageThatCanFillIt(t *testing.T) {
 	o := options{panels: "no-such-file.json", data: t.TempDir()}
 	if err := run(t.Context(), o); err == nil || !strings.Contains(err.Error(), "no-such-file.json") {
 		t.Errorf("got %v", err)
+	}
+}
+
+// keyChange is a setup in which only the key for programs is new.
+func keyChange(seen web.Setup, key string) web.SetupChange {
+	return web.SetupChange{
+		File:     []byte(`{"panels":[{"name":"Kitchen","host":"127.0.0.1:1"}],"sources":{"ai":{"type":"values"}}}`),
+		Secrets:  setup.Secrets{Values: key},
+		Revision: seen.Revision,
+	}
+}
+
+// openEditor reads the setup as a start of the Hub does.
+func openEditor(t *testing.T, o options, restart func()) *editor {
+	t.Helper()
+	edit, err := loadSetup(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit.restart = restart
+	return edit
+}
+
+// A request may take longer than the Hub waits for it. It knows the newest
+// revision, but it must not write over the setup of the next start.
+func TestSlowRequestCannotReplaceTheNextSetup(t *testing.T) {
+	folder := t.TempDir()
+	o := options{panels: filepath.Join(folder, "none.json"), data: folder, hubPassword: "secret"}
+	ctx, restart := context.WithCancel(t.Context())
+	old := openEditor(t, o, restart)
+	held, release, late := make(chan bool), make(chan bool), make(chan error, 1)
+	hub, done := serveHere(t, ctx, 50*time.Millisecond, func(http.ResponseWriter, *http.Request) {
+		held <- true
+		<-release
+		late <- old.Save(keyChange(old.Setup(), "the-key-of-the-slow-request"))
+	})
+	go func() {
+		for ctx.Err() == nil { // until the server listens
+			if reply, err := http.Get(hub); err == nil {
+				reply.Body.Close()
+			}
+		}
+	}()
+	<-held
+	if err := old.Save(keyChange(old.Setup(), "the-key-of-the-first-save")); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil { // the handler is still held
+		t.Fatal(err)
+	}
+	next := openEditor(t, o, func() {})
+	release <- true
+	if err := <-late; !errors.Is(err, web.ErrRestarting) {
+		t.Errorf("the slow request: %v", err)
+	}
+	if got := openEditor(t, o, nil).saved.Values; got != "the-key-of-the-first-save" {
+		t.Errorf("the file has %q", got)
+	}
+	if err := next.Save(keyChange(next.Setup(), "the-key-of-the-next-run")); err != nil {
+		t.Errorf("the first save of the next run: %v", err)
+	}
+	if got := openEditor(t, o, nil).saved.Values; got != "the-key-of-the-next-run" {
+		t.Errorf("the file has %q", got)
 	}
 }
