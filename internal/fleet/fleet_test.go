@@ -157,6 +157,8 @@ func (*slowReader) View(context.Context, config.Panel) (*panel.View, error) {
 	return nil, panel.ErrRefused // old firmware
 }
 
+func (*slowReader) Notify(context.Context, config.Panel, string) error { return nil }
+
 func (*slowReader) Settings(context.Context, config.Panel) ([]byte, error) { return nil, nil }
 
 func (r *slowReader) Read(ctx context.Context, target config.Panel) (panel.Status, error) {

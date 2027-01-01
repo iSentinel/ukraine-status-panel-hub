@@ -25,11 +25,12 @@ const fileName = "setup.json"
 
 // Secrets are what must never be shown again. An empty text: not known.
 type Secrets struct {
-	Calendars map[string]string `json:"calendars,omitempty"` // name: its link
-	Proxmox   string            `json:"proxmox,omitempty"`   // user@realm!name=secret
-	Values    string            `json:"values,omitempty"`    // key of the programs that send values
-	Telegram  string            `json:"telegram,omitempty"`  // token of the bot
-	Ntfy      string            `json:"ntfy,omitempty"`      // address of the topic
+	Calendars     map[string]string `json:"calendars,omitempty"`     // name: its link
+	Proxmox       string            `json:"proxmox,omitempty"`       // user@realm!name=secret
+	HomeAssistant string            `json:"homeAssistant,omitempty"` // long-lived access token
+	Values        string            `json:"values,omitempty"`        // key of the programs that send values
+	Telegram      string            `json:"telegram,omitempty"`      // token of the bot
+	Ntfy          string            `json:"ntfy,omitempty"`          // address of the topic
 }
 
 // Or fills the gaps with other secrets.
@@ -42,8 +43,14 @@ func (s Secrets) Or(other Secrets) Secrets {
 			}
 		}
 	}
-	return Secrets{links, first(s.Proxmox, other.Proxmox), first(s.Values, other.Values),
-		first(s.Telegram, other.Telegram), first(s.Ntfy, other.Ntfy)}
+	return Secrets{
+		Calendars:     links,
+		Proxmox:       first(s.Proxmox, other.Proxmox),
+		HomeAssistant: first(s.HomeAssistant, other.HomeAssistant),
+		Values:        first(s.Values, other.Values),
+		Telegram:      first(s.Telegram, other.Telegram),
+		Ntfy:          first(s.Ntfy, other.Ntfy),
+	}
 }
 
 func first(a, b string) string {

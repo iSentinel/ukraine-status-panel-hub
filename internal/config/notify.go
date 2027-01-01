@@ -31,6 +31,9 @@ type Notify struct {
 	About        []string `json:"about"` // left out: everything
 }
 
+// isUsed says whether a message can reach a phone.
+func (n *Notify) isUsed() bool { return n != nil && (n.TelegramChat != "" || n.Ntfy) }
+
 // check looks at the values.
 func (n *Notify) check() error {
 	if n.TelegramChat != "" && !chatID.MatchString(n.TelegramChat) {

@@ -25,6 +25,7 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/restore"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/rules"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/web"
 )
 
@@ -58,6 +59,8 @@ Passwords are read from the environment, never from the file:
                       USP_PANEL_PASSWORD is set and for copies of the
                       settings; the login name can be anything
   PROXMOX_TOKEN       user@realm!name=secret, for a source of the type proxmox
+  USP_HUB_HA_TOKEN    a long-lived access token of Home Assistant, for a source
+                      of the type homeassistant
   USP_HUB_VALUES_KEY  the key for programs that send values to the Hub, at
                       least 16 characters; for sources of the type values
   USP_HUB_CALENDAR_NAME  the secret link of the calendar "name" (ICS)
@@ -74,6 +77,7 @@ type options struct {
 	panelPassword, hubPassword string
 	proxmoxToken, valuesKey    string
 	telegramToken, ntfy        string
+	homeToken                  string
 }
 
 // readOptions reads the command line and the environment.
@@ -94,6 +98,7 @@ func readOptions() options {
 	o.panelPassword = os.Getenv("USP_PANEL_PASSWORD")
 	o.hubPassword = os.Getenv("USP_HUB_PASSWORD")
 	o.proxmoxToken = os.Getenv("PROXMOX_TOKEN")
+	o.homeToken = os.Getenv("USP_HUB_HA_TOKEN")
 	o.valuesKey = os.Getenv("USP_HUB_VALUES_KEY")
 	o.telegramToken = os.Getenv("USP_HUB_TELEGRAM_TOKEN")
 	o.ntfy = os.Getenv("USP_HUB_NTFY")
@@ -156,6 +161,7 @@ func runOnce(ctx context.Context, o options, restart func()) error {
 	all.Join(ready.file.Groups)
 	var loops sync.WaitGroup
 	loops.Go(func() { all.Run(ctx) })
+	loops.Go(func() { rules.New(ready.file.Rules, all.Notice, ready.phone.Tell).Run(ctx, board.Snapshot) })
 	loops.Go(func() { ready.phone.Run(ctx, all.Snapshot, board.Snapshot) })
 	defer loops.Wait() // before the history is closed
 	defer stop()

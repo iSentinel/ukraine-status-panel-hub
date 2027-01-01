@@ -150,6 +150,8 @@ func (h *home) View(context.Context, config.Panel) (*panel.View, error) {
 	return nil, panel.ErrRefused
 }
 
+func (h *home) Notify(context.Context, config.Panel, string) error { return nil }
+
 func (h *home) Turn(_ context.Context, target config.Panel, screen string) error {
 	return h.use(target, func(m *model) error {
 		m.turns++

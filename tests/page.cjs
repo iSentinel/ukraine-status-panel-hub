@@ -266,9 +266,9 @@ async function checkSetup(page, hub) {
   await save();
   await page.clock.runFor(1500);
   await page.locator('#setupNote', { hasText: 'Saved' }).waitFor();
-  const plain = { ...setup.file, show: { Kitchen: ['limits'], [EVIL]: [], New: [] },
+  const plain = { ...setup.file, show: { Kitchen: ['limits'], [EVIL]: [], New: [] }, rules: [],
     notify: { ntfy: false, about: ['offline', 'restart', 'urgent', 'mains', 'plan'] } };
-  assert.deepEqual(hub.saved, { file: plain, secrets: { calendars: { home: '' }, proxmox: '', values: '' }, revision: 'r1' });
+  assert.deepEqual(hub.saved, { file: plain, secrets: { calendars: { home: '' }, proxmox: '', homeAssistant: '', values: '' }, revision: 'r1' });
 
   await page.click('#setupPanels .filters button:first-child');
   await panels.nth(4).waitFor();
@@ -302,8 +302,46 @@ async function checkSetup(page, hub) {
   assert.deepEqual(hub.saved.file.sources.pve, { type: 'proxmox', url: 'https://192.168.1.5:8006' });
   assert.deepEqual([hub.saved.file.show.New, hub.saved.secrets.proxmox], [['pve'], 'a@pve!b=c']);
   assert.equal(await panels.count(), 3, 'the form shows what the Hub has now');
+  await checkRules(page, hub, save);
   await checkPhone(page, hub, save);
   await page.click('nav a[href="#state"]');
+}
+
+/** Home Assistant as a source, and a rule about one of its values and one about a value that is there. */
+async function checkRules(page, hub, save) {
+  const items = page.locator('#setupChoices .item');
+  await page.getByRole('button', { name: 'Add a source' }).click();
+  const source = page.locator('#setupChoices section').nth(2).locator('.item').last();
+  await source.getByLabel('What it is').selectOption('Home Assistant');
+  await source.getByLabel('Short name').fill('ha');
+  await source.getByLabel('Address').fill('http://192.168.1.5:8123');
+  await source.getByLabel('Long-lived access token').fill('a-token');
+  await source.getByLabel('Entity').fill('sensor.room');
+  await source.getByRole('button', { name: 'Add an entity' }).click();
+  await source.getByLabel('Entity').nth(1).fill('switch.boiler');
+  await source.getByLabel('Caption').nth(1).fill('Boiler');
+
+  await page.getByRole('button', { name: 'Add a rule' }).click();
+  await items.last().getByRole('combobox', { name: 'Value' }).selectOption('Claude');
+  await items.last().getByRole('spinbutton', { name: 'Limit' }).fill('12.5');
+  await page.getByRole('button', { name: 'Add a rule' }).click();
+  await items.last().getByRole('combobox', { name: 'Source' }).selectOption('ha');
+  await items.last().getByRole('textbox', { name: 'Value' }).fill('Boiler');
+  await items.last().getByLabel('Condition').selectOption('is (a word)');
+  await items.last().getByRole('textbox', { name: 'Limit' }).fill('on');
+  await items.last().getByLabel('Text of the message').fill('The boiler runs');
+  await items.last().getByRole('checkbox', { name: 'Kitchen' }).uncheck();
+  await items.last().getByRole('checkbox', { name: 'Send it to the phone' }).check();
+  await save();
+  await page.clock.runFor(1500);
+  await page.locator('#setupNote', { hasText: 'Saved' }).waitFor();
+  assert.deepEqual(hub.saved.file.sources.ha, { type: 'homeassistant', url: 'http://192.168.1.5:8123', entities: [{ id: 'sensor.room', name: '' }, { id: 'switch.boiler', name: 'Boiler' }] });
+  assert.equal(hub.saved.secrets.homeAssistant, 'a-token');
+  const everywhere = setup.file.panels.map((panel) => panel.name);
+  assert.deepEqual(hub.saved.file.rules, [
+    { source: 'limits', item: 'Claude', below: 12.5, text: '', panels: everywhere, phone: false },
+    { source: 'ha', item: 'Boiler', is: 'on', text: 'The boiler runs', panels: everywhere.slice(1), phone: true },
+  ]);
 }
 
 /** Messages to the phone: the bot, the chat that is found and what to write about. */
