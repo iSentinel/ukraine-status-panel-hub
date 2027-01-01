@@ -100,9 +100,12 @@ func (w *Watcher) Poll(name string, status *panel.Status, now time.Time) {
 	if known.silent != "" {
 		w.keep.Incident(Incident{Time: known.failed, Panel: name, Kind: Silent, Seconds: now.Sub(known.failed).Seconds(), Detail: known.silent, Signal: signalOf(status)})
 	}
-	w.losses(name, known, status, now)
+	before := known.before(status, now)
+	w.losses(name, &before, status, now)
 	w.checks(name, status, now)
-	*known = watched{status: status, at: now}
+	last := *status
+	last.Network.KeepKnown(&before)
+	*known = watched{status: &last, at: now}
 }
 
 // Event takes what the Hub noticed. It comes after the Poll that it is about.
@@ -120,11 +123,22 @@ func (w *Watcher) Event(event fleet.Event) {
 	}
 }
 
+// before gives what the panel had counted before this answer: zero after a
+// restart, and nothing known when the Hub has no answer yet.
+func (k *watched) before(status *panel.Status, now time.Time) panel.Network {
+	if k.status == nil {
+		return panel.Network{}
+	}
+	if fleet.HasRestarted(*k.status, *status, now.Sub(k.at)) {
+		return panel.NoLosses()
+	}
+	return k.status.Network
+}
+
 // losses takes over the times without Wi-Fi that are new. A panel remembers
 // the last ones only; of the others just the number is known.
-func (w *Watcher) losses(name string, known *watched, status *panel.Status, now time.Time) {
+func (w *Watcher) losses(name string, before *panel.Network, status *panel.Status, now time.Time) {
 	var added []Incident
-	missing := 0
 	for _, loss := range status.Network.Losses() {
 		next := Incident{Panel: name, Kind: Wifi, Seconds: loss.Length.Seconds(), Reason: loss.Reason, Signal: signalOf(status)}
 		if w.isNew(&next, loss.At, status, now, sameTime) {
@@ -134,13 +148,7 @@ func (w *Watcher) losses(name string, known *watched, status *panel.Status, now 
 	for _, next := range added {
 		w.keep.Incident(next)
 	}
-	if old := known.status; old != nil {
-		before := *old
-		if fleet.HasRestarted(*old, *status, now.Sub(known.at)) {
-			before.Network = panel.Network{}
-		}
-		missing = status.Network.Drops.Count - before.Network.Drops.Count - len(added) + status.Network.NewUntimed(&before.Network)
-	}
+	missing := max(0, status.Network.NewDrops(before)-len(added)) + status.Network.NewUntimed(before)
 	if missing > 0 {
 		w.keep.Incident(Incident{Time: now, Panel: name, Kind: Wifi, Count: missing, Signal: signalOf(status)})
 	}

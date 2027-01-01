@@ -49,16 +49,41 @@ func TestLossesOfAnUltra(t *testing.T) {
 func TestLossesOfAnESP32(t *testing.T) {
 	status, err := decode([]byte(`{"miniAlert":"clear","uptime":900,"miniWifiDrops":{"count":6,"longestMs":9000,
 		"last":[{"at":100,"ms":7500,"addressMs":1,"reason":201,"lastReason":4,"fails":1,"joins":0,"moves":0}]}}`))
-	if got := short(status.Network.Losses()); err != nil || !slices.Equal(got, []string{"100 7.5s 201"}) || status.Network.Drops.Count != 6 {
+	if got := short(status.Network.Losses()); err != nil || !slices.Equal(got, []string{"100 7.5s 201"}) || *status.Network.Drops.Count != 6 {
 		t.Errorf("got %q, %v", got, err)
 	}
 }
 
 // Another form of the additions must not cost the alert state.
 func TestStrangeNetworkValues(t *testing.T) {
-	status, err := decode([]byte(`{"miniAlert":"active","wifiLog":5,"miniLink":"x"}`))
-	if err != nil || status.Alert != "active" || len(status.Network.Losses()) != 0 {
+	for _, strange := range []string{`"x"`, `5`, `-1`, `1.5`, `true`, `{}`, `[]`, `[{}]`, `{"count":"8"}`, `{"last":5}`, `null`} {
+		for _, name := range []string{"miniWifiDrops", "wifiLog", "miniLink", "miniAlertSkip", "miniAlertGoodAgeSec", "miniAlertChecks", "miniAlertGoodChecks", "answerMs"} {
+			text := `{"miniAlert":"active","uptime":100,"` + name + `":` + strange + `}`
+			status, err := decode([]byte(text))
+			if err != nil || status.Alert != "active" || status.Uptime != 100 || len(status.Network.Losses()) != 0 {
+				t.Errorf("%s: %+v, %v", text, status, err)
+			}
+		}
+	}
+}
+
+// One strange addition must not cost the others, and it is not taken for zero.
+func TestStrangeValueStandsAlone(t *testing.T) {
+	const good = `"miniAlert":"clear","uptime":100,"miniAlertGoodChecks":7,"miniLink":{"state":"healthy"}`
+	status, err := decode([]byte(`{` + good + `,"miniAlertChecks":"unknown","wifiLog":5,"miniWifiDrops":{"count":8}}`))
+	if err != nil || status.Checks != nil || *status.GoodChecks != 7 || status.Network.Link.State != "healthy" || *status.Network.Drops.Count != 8 || status.Network.Journal != nil {
 		t.Errorf("%+v, %v", status, err)
+	}
+	for text, want := range map[string]string{``: "0", `,"miniWifiDrops":{"count":2}`: "2", `,"miniWifiDrops":{"count":"2"}`: "not known",
+		`,"miniWifiDrops":{}`: "not known", `,"miniWifiDrops":{"count":-3}`: "not known", `,"miniWifiDrops":null`: "not known"} {
+		status, err := decode([]byte(`{` + good + text + `}`))
+		got := "not known"
+		if count := status.Network.Drops.Count; count != nil {
+			got = fmt.Sprint(*count)
+		}
+		if err != nil || got != want {
+			t.Errorf("%s: %s, %v", text, got, err)
+		}
 	}
 }
 

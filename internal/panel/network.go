@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -8,17 +9,82 @@ import (
 // Network is what a panel says about its losses of the network since its start.
 // Times without a unit are its uptime in seconds.
 type Network struct {
-	Drops struct { // ESP32 boards
-		Count int
-		Last  []struct{ At, Ms, Reason int64 }
-	} `json:"miniWifiDrops"`
-	Link struct { // Wi-Fi was there, but alert checks got no answer
-		State string
-		Last  struct{ At, Ms, Internet, Home int64 }
-	} `json:"miniLink"`
-	Skip *struct{ At, GoodAfterMs int64 } `json:"miniAlertSkip"` // no memory for an alert check
+	Drops Drops // ESP32 boards
+	Link  Link
+	Skip  *Skip
 	// Journal has the last Wi-Fi events of an Ultra, such as "b3 +12s disc 4".
-	Journal []string `json:"wifiLog"`
+	// nil: it could not be read.
+	Journal []string
+}
+
+// Drops are the times without Wi-Fi of an ESP32 board.
+type Drops struct {
+	Count *int // nil: it could not be read
+	Last  []struct{ At, Ms, Reason int64 }
+}
+
+// Link tells of the time when Wi-Fi was there, but alert checks got no answer.
+type Link struct {
+	State string
+	Last  struct{ At, Ms, Internet, Home int64 }
+}
+
+// Skip is an alert check that had no memory.
+type Skip struct{ At, GoodAfterMs int64 }
+
+// NoLosses is what a panel says that has just started: all counters are zero.
+func NoLosses() Network { return Network{Drops: Drops{Count: new(int)}, Journal: []string{}} }
+
+// UnmarshalJSON takes over every part on its own, so a strange one does not
+// cost the others. A panel leaves out a counter that is zero.
+func (n *Network) UnmarshalJSON(raw []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	*n = NoLosses()
+	if value, isThere := fields["miniWifiDrops"]; isThere {
+		n.Drops = readAddition[Drops](value)
+		if count := n.Drops.Count; count == nil || *count < 0 {
+			n.Drops = Drops{}
+		}
+	}
+	if value, isThere := fields["wifiLog"]; isThere {
+		n.Journal = readAddition[[]string](value)
+	}
+	n.Link = readAddition[Link](fields["miniLink"])
+	n.Skip = readAddition[*Skip](fields["miniAlertSkip"])
+	return nil
+}
+
+// readAddition reads a value that the Hub can do without. One that is missing
+// or has another form gives the empty value.
+func readAddition[T any](raw json.RawMessage) T {
+	var value, empty T
+	if json.Unmarshal(raw, &value) != nil {
+		return empty
+	}
+	return value
+}
+
+// KeepKnown takes the counters that could not be read from an older answer, so
+// that the next answer is compared with the last known ones.
+func (n *Network) KeepKnown(old *Network) {
+	if n.Drops.Count == nil {
+		n.Drops = old.Drops
+	}
+	if n.Journal == nil {
+		n.Journal = old.Journal
+	}
+}
+
+// NewDrops gives how many losses the counter has more than in the older
+// answer, 0 when one of them is not known.
+func (n *Network) NewDrops(old *Network) int {
+	if n.Drops.Count == nil || old.Drops.Count == nil {
+		return 0
+	}
+	return *n.Drops.Count - *old.Drops.Count
 }
 
 // Loss is one time without Wi-Fi that is over.
@@ -86,6 +152,9 @@ func journalLosses(journal []string) []Loss {
 // NewUntimed counts the losses without a known time that are not in the older
 // answer yet: those that ended after the lines that both journals have.
 func (n *Network) NewUntimed(old *Network) int {
+	if n.Journal == nil || old.Journal == nil {
+		return 0 // one of them could not be read
+	}
 	same := min(len(old.Journal), len(n.Journal))
 	for same > 0 && !endsWith(old.Journal, n.Journal[:same]) {
 		same--

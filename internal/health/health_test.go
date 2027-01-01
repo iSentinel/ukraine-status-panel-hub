@@ -92,6 +92,55 @@ func TestCountsStartAgainWithThePanel(t *testing.T) {
 	compare(t, kept.short(), "12:00:20 a restart 0s crash0 x0", "12:01:30 a wifi 5s 201 x0")
 }
 
+// A counter that cannot be read is not zero: the last known one stays.
+func TestCounterThatCannotBeRead(t *testing.T) {
+	const eight = `"miniWifiDrops":{"count":8,"last":[{"at":900,"ms":5000},{"at":920,"ms":5000},{"at":940,"ms":5000},{"at":960,"ms":5000}]}`
+	for name, test := range map[string]struct {
+		answers []string // one a minute
+		want    []string // what is counted without a time
+	}{
+		"another field":      {[]string{eight, eight + `,"wifiLog":5`, eight}, nil},
+		"the counter itself": {[]string{eight, `"miniWifiDrops":"x"`, `"miniWifiDrops":{"count":"8"}`, eight}, nil},
+		"at first":           {[]string{`"miniWifiDrops":"x"`, eight, eight}, nil},
+		"two more meanwhile": {[]string{eight, `"miniWifiDrops":"x"`, `"miniWifiDrops":{"count":10}`}, []string{"12:02:00 x2"}},
+		"journal":            {[]string{`"wifiLog":["b1 +65535s disc 4","b1 +65535s ip 1"]`, `"wifiLog":5`, `"wifiLog":["b1 +65535s disc 4","b1 +65535s ip 1"]`}, nil},
+	} {
+		kept := &shelf{}
+		w := New(kept)
+		for i, answer := range test.answers {
+			w.Poll("a", says(t, int64(1000+60*i), answer), noon.Add(time.Duration(i)*time.Minute))
+		}
+		var got []string
+		for _, one := range kept.all {
+			if one.Count > 0 {
+				got = append(got, fmt.Sprintf("%s x%d", one.Time.Format(time.TimeOnly), one.Count))
+			}
+		}
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// The panel starts again and its first answer cannot be read: it counts from zero.
+func TestRestartWithStrangeCounter(t *testing.T) {
+	kept := &shelf{}
+	w := New(kept)
+	w.Poll("a", says(t, 1000, drops(8)), noon)
+	w.Poll("a", says(t, 30, `"miniWifiDrops":"x"`), noon.Add(time.Minute))
+	w.Poll("a", says(t, 90, drops(3, 70)), noon.Add(2*time.Minute))
+	compare(t, kept.short(), "12:01:40 a wifi 5s 201 x0", "12:02:00 a wifi 0s 0 x2")
+}
+
+// Losses with and without a time in one answer of an Ultra are all counted.
+func TestTimedAndUntimedTogether(t *testing.T) {
+	kept := &shelf{}
+	w := New(kept)
+	w.Poll("a", says(t, 65520, `"wifiLog":["b1 +9s ip 1"]`), noon)
+	w.Poll("a", says(t, 65580, `"wifiLog":["b1 +9s ip 1","b1 +65525s disc 4","b1 +65530s ip 1","b1 +65535s disc 4","b1 +65535s ip 1"]`), noon.Add(time.Minute))
+	compare(t, kept.short(), "12:00:05 a wifi 5s 4 x0", "12:01:00 a wifi 0s 0 x1")
+}
+
 func TestLossesOfAnUltraAfterEighteenHours(t *testing.T) {
 	kept := &shelf{}
 	w := New(kept)

@@ -262,15 +262,27 @@ func (c *Client) send(ctx context.Context, target config.Panel, method, path str
 // decode takes over the status reply of a panel.
 func decode(raw []byte) (Status, error) {
 	var status Status
-	if err := json.Unmarshal(raw, &status); err != nil {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return Status{}, fmt.Errorf("%w: %v", ErrBadAnswer, err)
+	}
+	// An addition of another form must not cost the alert state.
+	additions := map[string]**int64{"miniAlertGoodAgeSec": &status.GoodAge, "miniAlertChecks": &status.Checks, "miniAlertGoodChecks": &status.GoodChecks}
+	for name, target := range additions {
+		*target = readAddition[*int64](fields[name])
+		delete(fields, name)
+	}
+	delete(fields, "answerMs") // the Hub measures it
+	rest, err := json.Marshal(fields)
+	if err == nil {
+		err = json.Unmarshal(rest, &status)
+	}
+	if err != nil {
 		return Status{}, fmt.Errorf("%w: %v", ErrBadAnswer, err)
 	}
 	// Every USP Mini sends its alert state; other devices do not.
 	if status.Alert == "" || status.Uptime < 0 {
 		return Status{}, ErrBadAnswer
 	}
-	if json.Unmarshal(raw, &status.Network) != nil {
-		status.Network = Network{} // an addition must not cost the rest
-	}
-	return status, nil
+	return status, json.Unmarshal(raw, &status.Network) // it takes every form of its parts
 }
