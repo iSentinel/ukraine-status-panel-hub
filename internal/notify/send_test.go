@@ -1,8 +1,11 @@
 package notify
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -49,7 +52,7 @@ func TestNtfy(t *testing.T) {
 
 func TestAnswersThatAreNotGood(t *testing.T) {
 	for code, isFinal := range map[int]bool{302: true, 400: true, 401: true, 429: false, 502: false} {
-		server, _, _ := serve(t, code, `{"ok":false,"description":"chat not found"}`)
+		server, _, _ := serve(t, code, `{"ok":false,"description":"Bad Request: chat not found"}`)
 		err := telegram{server, token, "1"}.send(t.Context(), "x")
 		if err == nil || errors.Is(err, errRefused) != isFinal {
 			t.Errorf("HTTP %d: %v", code, err)
@@ -70,14 +73,34 @@ func TestErrorsHideTheAddress(t *testing.T) {
 	}
 }
 
+// A server can repeat the secret in its own words. They must reach neither the
+// log nor the page, which both show the error.
+func TestWordsOfTheServerAreNotShown(t *testing.T) {
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(before)
+	server, _, _ := serve(t, 400, `{"description":"bad `+token+`","error":"no secret-topic"}`)
+	for _, to := range []sender{telegram{server, token, "1"}, ntfy{server + "/secret-topic"}} {
+		n := &Notifier{server: server, token: token}
+		n.add(to)
+		n.boxes[0].send(t.Context(), "x")
+		_, ofChats := n.Chats(t.Context(), "")
+		shown := fmt.Sprint(log.String(), n.Test(t.Context()), ofChats)
+		if !strings.Contains(shown, "HTTP 400 Bad Request") || strings.Contains(shown, "ABC") || strings.Contains(shown, "secret") {
+			t.Errorf("%s: %s", to.name(), shown)
+		}
+	}
+}
+
 func TestChats(t *testing.T) {
 	server, path, _ := serve(t, 200, `{"ok":true,"result":[
 		{"update_id":1,"message":{"chat":{"id":77,"first_name":"Olena"}}},
-		{"update_id":2,"message":{"chat":{"id":77,"first_name":"Olena"}}},
-		{"update_id":3,"channel_post":{"chat":{"id":-100,"title":"Home"}}},
+		{"update_id":2,"channel_post":{"chat":{"id":-100,"title":"Home"}}},
+		{"update_id":3,"message":{"chat":{"id":77,"first_name":"Olena"}}},
 		{"update_id":4,"poll":{}}]}`)
 	found, err := chats(t.Context(), server, token)
-	if err != nil || !slices.Equal(found, []Chat{{"77", "Olena"}, {"-100", "Home"}}) {
+	if err != nil || !slices.Equal(found, []Chat{{"-100", "Home"}, {"77", "Olena"}}) {
 		t.Errorf("got %v, %v", found, err)
 	}
 	if *path != "POST /bot"+token+"/getUpdates" {

@@ -197,13 +197,19 @@ function sourcesPart() {
     button(words.addSource, () => draft.sources.push({ name: '', type: 'nut', isNew: true, shownOn: new Set() })));
 }
 
-/** Puts the newest chat that has written to the bot into the form. */
+/** Puts a chat into the form. Saving is another step. */
+function takeChat({ id, name }) {
+  Object.assign(draft.telegram, { chat: id, found: [] });
+  setupNote(texts.setup.chatFound(name));
+}
+
+/** Finds who has written to the bot. Of several chats the owner chooses one. */
 async function findChat() {
   try {
     const found = await askSetup('api/phone/chats', 'POST', { token: draft.telegram.token }, FIND_MS);
-    const newest = found.at(-1);
-    if (newest) draft.telegram.chat = newest.id;
-    setupNote(newest ? texts.setup.chatFound(newest.name) : texts.setup.noChat);
+    if (found.length === 1) return takeChat(found[0]);
+    draft.telegram.found = found.reverse(); // who wrote last comes first
+    setupNote(found.length ? texts.setup.chooseChat : texts.setup.noChat);
   } catch (error) {
     setupNote(error.message, 'bad');
   }
@@ -223,7 +229,8 @@ async function testPhone() {
 const telegramCard = (words) => itemCard('Telegram', () => { draft.telegram = null; },
   secretField(words.botToken, draft.telegram, 'token', draft.known.telegram),
   field(words.chat, draft.telegram, 'chat', { required: true, pattern: '-?[0-9]{1,20}|@[A-Za-z0-9_]{5,32}' }),
-  button(words.findChat, findChat));
+  button(words.findChat, findChat),
+  ...(draft.telegram.found || []).map((chat) => button(`${chat.name} (${chat.id})`, () => takeChat(chat), 'quiet')));
 
 /** The card of the ntfy topic. */
 const ntfyCard = (words) => itemCard('ntfy', () => { draft.ntfy = null; },

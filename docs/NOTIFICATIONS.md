@@ -21,6 +21,7 @@ and a message can come late. Follow the official signals.
    the bot to the group and write there.
 3. On the page of the Hub open **Setup**, **Messages to the phone**, **Add
    Telegram**. Enter the token and press **Find my chat**.
+   When several chats have written to the bot, choose one.
 4. Press **Save**, then **Send a test**.
 
 ## ntfy

@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -87,15 +88,30 @@ func post(ctx context.Context, address, kind string, body []byte) ([]byte, error
 	case reply.StatusCode == http.StatusTooManyRequests || reply.StatusCode >= 500:
 		return nil, fmt.Errorf("HTTP %d", reply.StatusCode)
 	default:
-		return nil, fmt.Errorf("%w: HTTP %d %s", errRefused, reply.StatusCode, reasonIn(answer))
+		return nil, fmt.Errorf("%w: HTTP %d %s", errRefused, reply.StatusCode, reasonIn(reply.StatusCode, answer))
 	}
 }
 
-// reasonIn takes the explanation out of an answer of Telegram or ntfy.
-func reasonIn(answer []byte) string {
-	var words struct{ Description, Error string }
-	_ = json.Unmarshal(answer, &words) // no words: the number has to do
-	return fmt.Sprintf("%.200s", words.Description+words.Error)
+// reasons are the explanations of Telegram that the log and the page may show.
+// Any other text of a server could repeat the token or the topic.
+var reasons = []string{
+	"Unauthorized",
+	"Bad Request: chat not found",
+	"Forbidden: bot was blocked by the user",
+	"Forbidden: bot was kicked from the group chat",
+	"Forbidden: bot is not a member of the channel chat",
+	"Forbidden: bots can't send messages to bots",
+}
+
+// reasonIn gives the explanation in an answer when it is a known one, and
+// otherwise the name of the HTTP code.
+func reasonIn(code int, answer []byte) string {
+	var words struct{ Description string }
+	_ = json.Unmarshal(answer, &words) // no words: the code has to do
+	if slices.Contains(reasons, words.Description) {
+		return words.Description
+	}
+	return http.StatusText(code)
 }
 
 // tokenPattern is the form of all tokens of Telegram bots.
@@ -130,7 +146,7 @@ type Chat struct {
 	Name string `json:"name"`
 }
 
-// chats lists who has written to a bot lately, the newest last.
+// chats lists who has written to a bot lately, the one who wrote last at the end.
 func chats(ctx context.Context, server, token string) ([]Chat, error) {
 	answer, err := post(ctx, server+"/bot"+token+"/getUpdates", "application/json", []byte("{}"))
 	if err != nil {
@@ -152,13 +168,15 @@ func chats(ctx context.Context, server, token string) ([]Chat, error) {
 	if err := json.Unmarshal(answer, &updates); err != nil {
 		return nil, errors.New("the answer is not from Telegram")
 	}
-	found, seen := []Chat{}, map[int64]bool{}
+	found := []Chat{}
 	for _, update := range updates.Result {
 		for _, one := range []*message{update.Message, update.ChannelPost} {
-			if one != nil && !seen[one.Chat.ID] {
-				seen[one.Chat.ID] = true
-				found = append(found, Chat{strconv.FormatInt(one.Chat.ID, 10), one.Chat.Title + one.Chat.FirstName})
+			if one == nil {
+				continue
 			}
+			id := strconv.FormatInt(one.Chat.ID, 10)
+			found = slices.DeleteFunc(found, func(old Chat) bool { return old.ID == id })
+			found = append(found, Chat{id, one.Chat.Title + one.Chat.FirstName})
 		}
 	}
 	return found, nil

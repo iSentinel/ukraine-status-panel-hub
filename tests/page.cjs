@@ -91,7 +91,7 @@ function serve(route, hub) {
   if (name === '/api/history') return hub.alive ? route.fulfill({ json: graphs(url.searchParams) }) : route.abort();
   if (name === '/api/settings') return hub.alive ? route.fulfill({ json: savedCopies(url.searchParams.get('panel')) }) : route.abort();
   if (name === '/api/setup') return serveSetup(route, hub);
-  if (name === '/api/phone/chats') return route.fulfill({ json: [{ id: '5', name: 'Old' }, { id: '77', name: EVIL }] });
+  if (name === '/api/phone/chats') return route.fulfill({ json: hub.chats });
   if (name === '/api/phone/test') return route.fulfill({ status: 422, body: 'chat not found' });
   if (name === '/api/find') return route.fulfill({ json: [{ host: '192.168.1.60', name: 'Kitchen' }, { host: '192.168.1.61', name: 'usp-pro' }] });
   if (name === '/api/panels') return hub.alive ? route.fulfill({ json: { ...reply, panels: hub.panels } }) : route.abort();
@@ -240,6 +240,16 @@ async function checkPhone(page, hub, save) {
   await part.getByRole('button', { name: 'Add Telegram' }).click();
   await part.getByLabel('Token of the bot').fill('123456:ABC-DEF_1234');
   await part.getByRole('button', { name: 'Find my chat' }).click();
+  await note('Several chats have written');
+  const chat = part.getByLabel('Number of the chat');
+  assert.equal(await chat.inputValue(), '', 'the page does not choose by itself');
+  assert.deepEqual(await part.getByRole('button', { name: /\([0-9]+\)$/ }).allTextContents(), [`${EVIL} (77)`, 'Other (5)'], 'who wrote last comes first');
+  await part.getByRole('button', { name: 'Other (5)' }).click();
+  await note('Chat found: Other');
+  assert.equal(await chat.inputValue(), '5');
+  assert.equal(await part.getByRole('button', { name: /\([0-9]+\)$/ }).count(), 0);
+  hub.chats = hub.chats.slice(1);
+  await part.getByRole('button', { name: 'Find my chat' }).click();
   await note(`Chat found: ${EVIL}`);
   await part.getByRole('checkbox', { name: 'started again' }).uncheck();
   setup.known.telegram = true;
@@ -341,7 +351,7 @@ async function main() {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    const hub = { alive: true, panels: reply.panels };
+    const hub = { alive: true, panels: reply.panels, chats: [{ id: '5', name: 'Other' }, { id: '77', name: EVIL }] };
     page.on('pageerror', (error) => { throw error; });
     await page.clock.install({ time: new Date(now) });
     await page.route('**/*', (route) => serve(route, hub));
