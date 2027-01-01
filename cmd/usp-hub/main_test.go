@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -86,5 +89,33 @@ func TestStopsWhenTold(t *testing.T) {
 	defer cancel()
 	if err := run(ctx, options{panels: example, listen: "127.0.0.1:0"}); err != nil {
 		t.Errorf("got %v", err)
+	}
+}
+
+// A request can still change the setup while the Hub stops. The next start must
+// wait for it.
+func TestServeEndsAfterTheLastAnswer(t *testing.T) {
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := free.Addr().String()
+	free.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	var isAnswered atomic.Bool
+	server := newServer(address, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		cancel()
+		time.Sleep(200 * time.Millisecond)
+		isAnswered.Store(true)
+	}))
+	go func() {
+		for ctx.Err() == nil { // until the server listens
+			if reply, err := http.Get("http://" + address); err == nil {
+				reply.Body.Close()
+			}
+		}
+	}()
+	if err := serve(ctx, server); err != nil || !isAnswered.Load() {
+		t.Errorf("answered: %v, error: %v", isAnswered.Load(), err)
 	}
 }

@@ -159,12 +159,21 @@ func runOnce(ctx context.Context, o options, restart func()) error {
 	return serve(ctx, newServer(o.listen, web.Handler(all, board, calendars, past, settings)))
 }
 
-// serve answers requests until ctx ends.
+// serve answers requests until ctx ends. It returns after the last answer: a
+// request that still changes the setup must not meet a Hub that has started
+// again already.
 func serve(ctx context.Context, server *http.Server) error {
-	context.AfterFunc(ctx, func() { shutdown(server) })
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+	ended := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		shutdown(server)
+		close(ended)
+	})
+	err := server.ListenAndServe()
+	if !errors.Is(err, http.ErrServerClosed) {
+		stop()
 		return err
 	}
+	<-ended
 	return nil
 }
 
@@ -185,7 +194,9 @@ func newServer(address string, handler http.Handler) *http.Server {
 func shutdown(server *http.Server) {
 	limit, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_ = server.Shutdown(limit)
+	if err := server.Shutdown(limit); err != nil {
+		_ = server.Close() // a request that takes too long ends here
+	}
 }
 
 func main() {
