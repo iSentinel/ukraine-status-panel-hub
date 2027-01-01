@@ -13,7 +13,7 @@ import (
 
 const (
 	maxRestore  = 1024             // bytes of a request
-	restoreTime = 30 * time.Second // three requests to a slow panel
+	restoreTime = 40 * time.Second // four requests to a slow panel, 8 s each
 )
 
 // Restorer puts a copy back on a panel. restore.Restorer is the real one.
