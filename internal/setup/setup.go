@@ -31,6 +31,8 @@ type Secrets struct {
 	Values        string            `json:"values,omitempty"`        // key of the programs that send values
 	Telegram      string            `json:"telegram,omitempty"`      // token of the bot
 	Ntfy          string            `json:"ntfy,omitempty"`          // address of the topic
+	AlertKey      string            `json:"alertKey,omitempty"`      // signs the messages of the alert server
+	AlertsInUA    string            `json:"alertsInUa,omitempty"`    // personal token of alerts.in.ua
 }
 
 // Or fills the gaps with other secrets.
@@ -50,6 +52,8 @@ func (s Secrets) Or(other Secrets) Secrets {
 		Values:        first(s.Values, other.Values),
 		Telegram:      first(s.Telegram, other.Telegram),
 		Ntfy:          first(s.Ntfy, other.Ntfy),
+		AlertKey:      first(s.AlertKey, other.AlertKey),
+		AlertsInUA:    first(s.AlertsInUA, other.AlertsInUA),
 	}
 }
 

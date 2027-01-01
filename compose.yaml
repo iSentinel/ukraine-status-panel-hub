@@ -7,6 +7,7 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080"
+      - "8642:8642" # the alert server, when it is on: docs/ALERT_SERVER.md
     volumes:
       - ./panels.json:/config/panels.json:ro
       - history:/data
@@ -20,6 +21,9 @@ services:
       # Messages to the phone: docs/NOTIFICATIONS.md.
       USP_HUB_TELEGRAM_TOKEN: ${USP_HUB_TELEGRAM_TOKEN:-}
       USP_HUB_NTFY: ${USP_HUB_NTFY:-}
+      # The alert server: docs/ALERT_SERVER.md.
+      USP_HUB_ALERT_KEY: ${USP_HUB_ALERT_KEY:-}
+      USP_HUB_ALERTS_IN_UA_TOKEN: ${USP_HUB_ALERTS_IN_UA_TOKEN:-}
       # One line for every calendar, with its name at the end.
       # USP_HUB_CALENDAR_FAMILY: ${USP_HUB_CALENDAR_FAMILY}
     read_only: true

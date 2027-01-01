@@ -39,6 +39,8 @@ type KnownSecrets struct {
 	Values        bool            `json:"values"`
 	Telegram      bool            `json:"telegram"`
 	Ntfy          bool            `json:"ntfy"`
+	AlertKey      bool            `json:"alertKey"`
+	AlertsInUA    bool            `json:"alertsInUa"`
 }
 
 // SetupChange is a new setup from the page. An empty secret keeps the old one.

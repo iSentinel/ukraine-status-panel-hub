@@ -17,5 +17,5 @@ COPY --from=build /usp-hub /
 FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /usp-hub /usp-hub
 COPY --from=build --chown=nonroot:nonroot /data /data
-EXPOSE 8080
+EXPOSE 8080 8642
 ENTRYPOINT ["/usp-hub", "-panels", "/config/panels.json", "-data", "/data"]

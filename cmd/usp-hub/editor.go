@@ -7,6 +7,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/alerts"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/setup"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/web"
@@ -51,7 +52,7 @@ func givenSecrets(file *config.File, o options) setup.Secrets {
 		links[name] = os.Getenv(config.LinkVariable(name))
 	}
 	return setup.Secrets{Calendars: links, Proxmox: o.proxmoxToken, HomeAssistant: o.homeToken, Values: o.valuesKey,
-		Telegram: o.telegramToken, Ntfy: o.ntfy}
+		Telegram: o.telegramToken, Ntfy: o.ntfy, AlertKey: o.alertKey, AlertsInUA: o.alertsToken}
 }
 
 // Setup gives the setup for the page. Of the secrets it says only whether
@@ -61,7 +62,7 @@ func (e *editor) Setup() web.Setup {
 	defer e.mu.Unlock()
 	all := e.saved.Or(e.given).For(e.file)
 	known := web.KnownSecrets{Calendars: map[string]bool{}, Proxmox: all.Proxmox != "", HomeAssistant: all.HomeAssistant != "", Values: all.Values != "",
-		Telegram: all.Telegram != "", Ntfy: all.Ntfy != ""}
+		Telegram: all.Telegram != "", Ntfy: all.Ntfy != "", AlertKey: all.AlertKey != "", AlertsInUA: all.AlertsInUA != ""}
 	for name := range all.Calendars {
 		known.Calendars[name] = true
 	}
@@ -84,7 +85,11 @@ func (e *editor) Save(change web.SetupChange) error {
 		return err
 	}
 	saved := change.Secrets.Or(e.saved)
-	if _, err := prepare(file, saved.Or(givenSecrets(file, e.options)), e.options); err != nil {
+	given := givenSecrets(file, e.options)
+	if file.AlertServer && saved.Or(given).AlertKey == "" {
+		saved.AlertKey = alerts.NewKey()
+	}
+	if _, err := prepare(file, saved.Or(given), e.options); err != nil {
 		return err
 	}
 	if err := e.store.Save(file, saved); err != nil {

@@ -101,7 +101,7 @@ When there are passwords, write the two variables into
 - Without a password the page opens only by an IP address or a home network
   name (`hub`, `hub.local`, `hub.lan`).
 - The Hub sends nothing outside the home network, unless you yourself name a
-  source of values or a calendar with an address outside it.
+  source of values or a calendar with an address outside it, or turn on the alert server.
 
 ## Remove
 

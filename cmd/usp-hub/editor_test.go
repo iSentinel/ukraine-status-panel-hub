@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/alerts"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/setup"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/web"
 )
@@ -202,5 +203,28 @@ func TestSlowRequestCannotReplaceTheNextSetup(t *testing.T) {
 	}
 	if got := openEditor(t, o, nil).saved.Values; got != "the-key-of-the-next-run" {
 		t.Errorf("the file has %q", got)
+	}
+}
+
+// The Hub makes the key of the alert server by itself and never shows it.
+func TestAlertServerGetsAKey(t *testing.T) {
+	folder := t.TempDir()
+	o := options{data: folder, hubPassword: "secret", alertListen: "127.0.0.1:0"}
+	edit := openEditor(t, o, func() {})
+	change := web.SetupChange{File: []byte(`{"panels":[{"name":"a","host":"b"}],"alertServer":true}`), Revision: edit.Setup().Revision}
+	if err := edit.Save(change); err != nil {
+		t.Fatal(err)
+	}
+	first := edit.saved.AlertKey
+	edit = openEditor(t, o, func() {}) // the next start
+	change.Revision = edit.Setup().Revision
+	if err := edit.Save(change); err != nil || !alerts.IsKey(first) || edit.saved.AlertKey != first || !edit.Setup().Known.AlertKey {
+		t.Errorf("%v, the key must stay", err)
+	}
+	if _, err := prepare(edit.file, setup.Secrets{AlertKey: "short"}, o); err == nil || !strings.Contains(err.Error(), "USP_HUB_ALERT_KEY") {
+		t.Errorf("a short key: %v", err)
+	}
+	if _, err := prepare(edit.file, edit.saved, options{}); err == nil || !strings.Contains(err.Error(), "-data") {
+		t.Errorf("no folder: %v", err)
 	}
 }

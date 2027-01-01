@@ -1,7 +1,8 @@
 # Set up the Hub on its page
 
 The part **Setup** of the page changes everything that `panels.json` can hold:
-panels, groups, calendars, sources of values, rules, messages to the phone,
+panels, groups, calendars, sources of values, rules, messages to the phone, the alert
+server ([ALERT_SERVER.md](ALERT_SERVER.md)),
 language and time zone.
 
 ## What it needs
@@ -32,7 +33,8 @@ Then the Hub also starts without `panels.json`, with an empty list.
   it is. **When `setup.json` is there, the Hub does not read `panels.json`.** To
   go back to `panels.json`, delete `setup.json` and start the Hub again.
 - Links of calendars, the Proxmox token, the token of Home Assistant, the key for programs, the token of the
-  Telegram bot and the ntfy address stand in `setup.json` too. Only the user of the Hub can read the file. The page never
+  Telegram bot, the ntfy address, the key of the alert server and the token of
+  alerts.in.ua stand in `setup.json` too. Only the user of the Hub can read the file. The page never
   shows them again, it only says that they are saved. What you type on the page
   goes before the variables such as `USP_HUB_CALENDAR_FAMILY`.
 - The page of the Hub has no encryption, like the pages of the panels. Use it in
