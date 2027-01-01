@@ -76,7 +76,8 @@ function serveSetup(route, hub) {
   const request = route.request();
   if (request.method() === 'GET') return route.fulfill({ json: setup });
   hub.saved = request.postDataJSON();
-  return route.fulfill(hub.refusal ? { status: 422, body: hub.refusal } : { status: 204 });
+  const refusal = hub.refusal || hub.noPlace;
+  return route.fulfill(refusal ? { status: 422, body: refusal } : { status: 204 });
 }
 
 /** All keys of an object with the keys inside its objects. */
@@ -98,6 +99,12 @@ function serve(route, hub) {
   if (name === '/api/settings') return hub.alive ? route.fulfill({ json: savedCopies(url.searchParams.get('panel')) }) : route.abort();
   if (name === '/api/setup') return serveSetup(route, hub);
   if (name === '/api/statistics') return route.fulfill({ json: statistics(url.searchParams.get('panel')) });
+  if (name.endsWith('/restore')) {
+    hub.restored = [name, route.request().postDataJSON()];
+    hub.restores = (hub.restores || 0) + 1;
+    if (hub.lost) return hub.lost === 'panel' ? route.fulfill({ status: 504, body: 'no answer' }) : route.abort();
+    return route.fulfill(hub.refusal ? { status: 409, body: hub.refusal } : { status: 204 });
+  }
   if (name === '/api/phone/chats') return route.fulfill({ json: hub.chats });
   if (name === '/api/phone/test') return route.fulfill({ status: 422, body: 'chat not found' });
   if (name === '/api/find') return route.fulfill({ json: [{ host: '192.168.1.60', name: 'Kitchen' }, { host: '192.168.1.61', name: 'usp-pro' }] });
@@ -206,6 +213,44 @@ async function checkCopies(page) {
   const link = new URL(await cards.nth(1).locator('a').getAttribute('href'), 'http://hub.local/');
   assert.equal(link.pathname, '/api/settings/20261231T100000Z');
   assert.equal(link.searchParams.get('panel'), EVIL);
+  await page.click('nav a[href="#state"]');
+}
+
+/** A copy goes back to its panel only after a question, and a new panel takes the place of an old one. */
+async function checkRestore(page, hub) {
+  await page.click('nav a[href="#copies"]');
+  const card = page.locator('#copyCards .card').first();
+  const note = (text) => page.locator('#copyNote', { hasText: text }).waitFor();
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await card.getByRole('button', { name: 'Put back' }).first().click();
+  assert.equal(hub.restored, undefined, 'the owner said no');
+  page.on('dialog', (dialog) => dialog.accept());
+  hub.refusal = 'there is an air alert now';
+  await card.getByRole('button', { name: 'Put back' }).first().click();
+  await note(hub.refusal);
+  hub.refusal = '';
+  for (hub.lost of ['panel', 'hub']) { // whose answer does not arrive
+    hub.restores = 0;
+    await card.getByRole('button', { name: 'Put back' }).first().click();
+    await note('did not confirm the settings');
+    assert.equal(hub.restores, 1, 'the settings are never sent again by themselves');
+  }
+  hub.lost = '';
+  await card.getByRole('button', { name: 'Put back' }).first().click();
+  await note('Done, the panel starts again');
+  assert.deepEqual(hub.restored, ['/api/settings/20261231T100000Z/restore', { panel: 'Kitchen', host: '' }]);
+
+  await card.getByRole('button', { name: 'Replace with a new panel' }).click();
+  const fresh = card.getByRole('button', { name: 'usp-pro 192.168.1.61' });
+  hub.noPlace = 'the setup was changed';
+  await fresh.click();
+  await note('Enter its address 192.168.1.61 in Setup');
+  hub.noPlace = '';
+  await fresh.click();
+  await note('the new panel has the settings');
+  assert.deepEqual(hub.restored[1], { panel: 'Kitchen', host: '192.168.1.61' });
+  const panels = setup.file.panels.map((panel) => (panel.name === 'Kitchen' ? { ...panel, host: '192.168.1.61', user: '' } : panel));
+  assert.deepEqual(hub.saved, { file: { ...setup.file, panels }, secrets: {}, revision: 'r1' });
   await page.click('nav a[href="#state"]');
 }
 
@@ -390,6 +435,7 @@ async function main() {
     await checkHistory(page);
     await checkStatistics(page);
     await checkCopies(page);
+    await checkRestore(page, hub);
     await checkSetup(page, hub);
     await checkRest(page);
     await checkLostHub(page, hub);

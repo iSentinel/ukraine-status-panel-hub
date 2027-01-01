@@ -24,6 +24,7 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/find"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/restore"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/web"
 )
 
@@ -142,10 +143,11 @@ func runOnce(ctx context.Context, o options, restart func()) error {
 	ctx, stop := context.WithCancel(ctx)
 	settings := web.Options{Version: version, Password: o.hubPassword, Key: ready.key, Senders: ready.senders, Statistics: past.stats}
 	var toCopies fleet.Copies // stays nil when no copies are wanted
+	client := panel.NewClient(o.panelPassword)
 	if ready.copies != nil {
 		toCopies, settings.Copies = ready.copies, ready.copies
+		settings.Restorer = restore.New(ready.file.Panels, client, ready.copies)
 	}
-	client := panel.NewClient(o.panelPassword)
 	if o.canEdit() {
 		settings.Editor, settings.Finder, settings.Phone = edit, find.New(client), ready.phone
 	}

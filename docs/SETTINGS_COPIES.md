@@ -25,16 +25,44 @@ wrong change, a factory reset or when a panel is replaced.
 
 ## Put settings back
 
-1. On the page of the Hub open **Settings copies** and click the date. The
-   browser saves a file.
-2. On the page of the panel open **Settings backup**, choose the file and press
-   **Import & reboot**.
+On the page of the Hub open **Settings copies** and press **Put back** next to
+the date. The Hub first saves the settings that the panel has now, so you can go
+back. Then it sends the copy, and the panel starts again.
 
-The Hub never puts a copy back by itself.
+- The name of the panel, its Wi-Fi networks and its page password stay as they
+  are, so the panel stays in reach.
+- During an air alert the Hub sends nothing: try again after it.
+- When the panel does not confirm the settings, the page says so. They may have
+  arrived all the same: wait a minute and look at the page of the panel. The Hub
+  never sends them again by itself.
+- In a group ([GROUPS.md](GROUPS.md)) restore the main panel. The others take
+  its settings again anyway.
 
-**The file has no passwords and no keys:** the panel leaves them out. On the
-same panel the stored ones stay. After a factory reset or on another panel type
-them again: Wi-Fi, page password, SvitloBot, MQTT, alert server.
+The Hub never puts a copy back by itself. A click on the date saves the copy as
+a file; the page of the panel can read it under **Settings backup**.
+
+**A copy has no passwords and no keys:** the panel leaves them out. On the same
+panel the stored ones stay. After a factory reset or on another panel type them
+again: page password, SvitloBot, MQTT, alert server.
+
+## Replace a panel
+
+1. Connect the new panel to your Wi-Fi. Do not set a page password yet, unless
+   it is the one that the Hub knows.
+2. In **Settings copies** press **Replace with a new panel** on the card of the
+   old one, and choose the new panel. The Hub asks every device of the home
+   network once to find it.
+3. The new panel gets the newest copy and starts again. It takes the place of
+   the old one in the Hub: the name, the groups, the calendars, the values, the
+   history.
+4. Type the passwords and keys on the page of the new panel.
+
+An address that belongs to a panel of the Hub already is refused.
+
+The new panel keeps its own colours of the glass, because they depend on the
+device. This needs the setup on the page ([SETUP.md](SETUP.md)). When the search
+does not find the panel, enter its address in **Setup** in place of the old one
+and press **Put back** after that.
 
 ## Good to know
 
