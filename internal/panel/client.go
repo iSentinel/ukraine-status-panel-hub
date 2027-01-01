@@ -1,7 +1,7 @@
 // Package panel talks to one USP Mini panel over the home network.
 //
-// It reads GET /api/status and, only when the file says so, a copy of the
-// settings (GET /api/export). It sends values to the "Home server" screen
+// It reads GET /api/status, the schedule and the weather (GET /api/view) and,
+// only when the file says so, a copy of the settings (GET /api/export). It sends values to the "Home server" screen
 // (POST /api/widgets) and calendar events. For panels that work together it
 // also changes settings (POST /api/config) and chooses the screen
 // (POST /api/screen). Only when the owner asks for it, it puts a copy of the
@@ -32,6 +32,7 @@ const (
 	configPath     = "/api/config"
 	importPath     = "/api/import"
 	screenPath     = "/api/screen"
+	viewPath       = "/api/view"
 	connectTimeout = 4 * time.Second
 	replyTimeout   = 8 * time.Second // the whole request, the login included
 	maxReplyBytes  = 32 * 1024       // the largest reply accepted
@@ -51,22 +52,24 @@ var (
 // more; the rest, such as the name of the Wi-Fi network, is not kept.
 // A pointer is nil when the firmware does not send that value.
 type Status struct {
-	Variant     string         `json:"variant"`         // the build: board and options
-	Version     string         `json:"version"`         // firmware version
-	Build       string         `json:"build"`           // source commit of the firmware
-	Hostname    string         `json:"hostname"`        // network name
-	Uptime      int64          `json:"uptime"`          // seconds since the start
-	Restart     string         `json:"miniRestart"`     // why the panel started
-	Alert       string         `json:"miniAlert"`       // clear, active, stale-active, unknown
-	Screen      string         `json:"miniScreen"`      // what it shows: time, weather, alert
-	Update      *string        `json:"miniUpdate"`      // newer version, "" when none
-	UpdateError string         `json:"miniUpdateError"` // why the check for it failed
-	Mains       string         `json:"miniSvitlobot"`   // power on, power off, waiting, off
-	Signal      *int           `json:"rssi"`            // Wi-Fi signal, dBm
-	Heap        *int64         `json:"heap"`            // free memory now, bytes
-	LowHeap     *int64         `json:"lowHeap"`         // the lowest since the start
-	Fails       map[string]int `json:"miniFails"`       // failed requests of each source
-	Pauses      map[string]int `json:"miniPauses"`      // sources that do not answer now
+	Variant     string         `json:"variant"`            // the build: board and options
+	Version     string         `json:"version"`            // firmware version
+	Build       string         `json:"build"`              // source commit of the firmware
+	Hostname    string         `json:"hostname"`           // network name
+	Uptime      int64          `json:"uptime"`             // seconds since the start
+	Restart     string         `json:"miniRestart"`        // why the panel started
+	Alert       string         `json:"miniAlert"`          // clear, active, stale-active, unknown
+	Screen      string         `json:"miniScreen"`         // what it shows: time, weather, alert
+	Update      *string        `json:"miniUpdate"`         // newer version, "" when none
+	UpdateError string         `json:"miniUpdateError"`    // why the check for it failed
+	Mains       string         `json:"miniSvitlobot"`      // power on, power off, waiting, off
+	Plan        *int           `json:"miniPowerState"`     // the outage schedule: 0 none, 1 good, 2 old
+	Emergency   bool           `json:"miniPowerEmergency"` // outages that no schedule names
+	Signal      *int           `json:"rssi"`               // Wi-Fi signal, dBm
+	Heap        *int64         `json:"heap"`               // free memory now, bytes
+	LowHeap     *int64         `json:"lowHeap"`            // the lowest since the start
+	Fails       map[string]int `json:"miniFails"`          // failed requests of each source
+	Pauses      map[string]int `json:"miniPauses"`         // sources that do not answer now
 }
 
 // What a panel says about the mains when it watches them.
@@ -74,6 +77,9 @@ const (
 	MainsOn  = "power on"
 	MainsOff = "power off"
 )
+
+// HasPlan says whether the outage schedule of the panel is in force.
+func (s *Status) HasPlan() bool { return s.Plan != nil && *s.Plan == 1 && !s.Emergency }
 
 // Client reads panels. One client serves all of them.
 type Client struct {

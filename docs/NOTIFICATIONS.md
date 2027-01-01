@@ -9,6 +9,7 @@ home that you want to know when you are away.
 | `restart` | a panel started again because of a fault: a program error, it was stuck, its supply voltage dropped, the router stopped answering it. A restart that you asked for is not reported |
 | `urgent` | a UPS went to battery, and back to mains ([VALUES.md](VALUES.md)) |
 | `mains` | the power went off or came back. Only for panels that watch the mains themselves, with SvitloBot turned on. When several watch, all of them must say the same |
+| `plan` | the outage schedule of a panel has an outage within 30 minutes. A schedule that could not be read again for an hour says nothing. This needs a firmware newer than 0.6.2 |
 
 **The Hub does not write about air alerts.** It asks the panels once a minute
 and a message can come late. Follow the official signals.
@@ -41,7 +42,7 @@ In `panels.json`:
 "notify": {
   "telegramChat": "123456789",
   "ntfy": true,
-  "about": ["offline", "restart", "urgent", "mains"]
+  "about": ["offline", "restart", "urgent", "mains", "plan"]
 }
 ```
 

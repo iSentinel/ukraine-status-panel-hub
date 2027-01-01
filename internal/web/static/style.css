@@ -118,6 +118,30 @@ legend { padding: 0 4px; font-size: 13px; color: var(--mut); }
 .save { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; background: var(--bg); border-top: 1px solid var(--bd); }
 .save p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 
+/* The screen for a tablet or a TV: nothing but large letters. */
+body:has(#screen:not([hidden])) { display: block; }
+body:has(#screen:not([hidden])) :is(header, nav, footer, #problem) { display: none; }
+body:has(#screen:not([hidden])) main { max-width: none; padding: clamp(12px, 2vw, 32px); }
+#screen { font-size: clamp(16px, 1.7vw, 30px); }
+.wallTop { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 1em; margin-bottom: 16px; }
+.wallTop a { font-size: 14px; color: var(--mut); }
+#wallTime { font-size: clamp(48px, 9vw, 150px); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+#wallDate { flex: 1; color: var(--mut); }
+#wallCards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17em), 1fr)); }
+#wallCards .tile { grid-column: 1 / -1; font-size: 1em; }
+#wallCards :is(h3, dl, .name, .state) { font-size: 1em; }
+#wallCards p { margin: 0 0 .5em; }
+#wallCards .big { margin-bottom: .1em; font-size: 2.4em; }
+#wallCards .tile svg { width: 1.6em; height: 1.6em; }
+#wallCards .tile.on { background: #cf222e; }
+#wallCards .tile.on :is(span, svg) { color: #fff; }
+.day .bar { position: relative; height: .9em; margin-bottom: .8em; border-radius: 4px; overflow: hidden; background: var(--bd); }
+.day .bar span { position: absolute; top: 0; bottom: 0; }
+.day .kind1 { background: var(--acc); }
+.day .kind2 { background: var(--bad); }
+.day .kind3 { background: var(--warn); }
+.day .now { width: 3px; background: var(--fg); outline: 1px solid var(--card); }
+
 /* Wide window: the menu is a column on the left. */
 @media (min-width: 900px) {
   #tiles { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }

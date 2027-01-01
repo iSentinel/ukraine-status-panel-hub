@@ -24,6 +24,7 @@ import (
 const (
 	gather   = 20 * time.Second // news of this time go into one message
 	look     = 10 * time.Second // between two looks at the values
+	planned  = 30 * time.Minute // before an outage of the schedule
 	maxLines = 20               // in one message
 	maxHour  = 20               // messages in an hour
 	maxWait  = 100              // lines that wait while the internet is away
@@ -48,6 +49,7 @@ type Notifier struct {
 	boxes  []*box
 	home   string          // what is known about the mains; "" before the first answer
 	urgent map[string]bool // sources: whether they are urgent
+	outage time.Time       // the last one of the schedule that was told
 }
 
 // New prepares the senders. Without any the notifier does nothing.
@@ -97,7 +99,7 @@ func (n *Notifier) tell(about, line string) {
 	if !slices.Contains(n.about, about) {
 		return
 	}
-	line = time.Now().In(n.zone).Format("15:04 ") + line
+	line = n.clock(time.Now()) + " " + line
 	for _, one := range n.boxes {
 		select {
 		case one.lines <- line:
@@ -121,6 +123,7 @@ func (n *Notifier) Run(ctx context.Context, panels func(time.Time) ([]fleet.Entr
 	for ctx.Err() == nil {
 		entries, _ := panels(time.Now())
 		n.lookAtMains(entries)
+		n.lookAtPlan(entries, time.Now())
 		n.lookAtSources(sources(time.Now()))
 		select {
 		case <-ctx.Done():
@@ -154,6 +157,27 @@ func (n *Notifier) lookAtMains(entries []fleet.Entry) {
 		n.tell(config.AboutMains, map[string]string{panel.MainsOn: n.words.mainsOn, panel.MainsOff: n.words.mainsOff}[now])
 	}
 	n.home = now
+}
+
+// lookAtPlan tells of an outage that the schedule has soon. The first panel
+// with a schedule that is not too old speaks for the home.
+func (n *Notifier) lookAtPlan(entries []fleet.Entry, now time.Time) {
+	for _, entry := range entries {
+		if entry.State != fleet.Online || !entry.Status.HasPlan() || entry.View == nil || !entry.View.HasPlan(now) {
+			continue
+		}
+		start, end, isKnown := entry.View.NextOutage(now)
+		if isKnown && start.Sub(now) <= planned && !now.Before(n.outage) {
+			n.outage = start
+			n.tell(config.AboutPlan, fmt.Sprintf(n.words.plan, n.clock(start), n.clock(end)))
+		}
+		return
+	}
+}
+
+// clock writes a time of the day at home.
+func (n *Notifier) clock(at time.Time) string {
+	return at.In(n.zone).Format("15:04")
 }
 
 // lookAtSources tells when a source becomes urgent, such as a UPS on battery,

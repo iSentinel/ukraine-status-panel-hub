@@ -267,7 +267,7 @@ async function checkSetup(page, hub) {
   await page.clock.runFor(1500);
   await page.locator('#setupNote', { hasText: 'Saved' }).waitFor();
   const plain = { ...setup.file, show: { Kitchen: ['limits'], [EVIL]: [], New: [] },
-    notify: { ntfy: false, about: ['offline', 'restart', 'urgent', 'mains'] } };
+    notify: { ntfy: false, about: ['offline', 'restart', 'urgent', 'mains', 'plan'] } };
   assert.deepEqual(hub.saved, { file: plain, secrets: { calendars: { home: '' }, proxmox: '', values: '' }, revision: 'r1' });
 
   await page.click('#setupPanels .filters button:first-child');
@@ -330,7 +330,7 @@ async function checkPhone(page, hub, save) {
   await save();
   await page.clock.runFor(1500);
   await note('Saved');
-  assert.deepEqual(hub.saved.file.notify, { telegramChat: '77', ntfy: false, about: ['offline', 'urgent', 'mains'] });
+  assert.deepEqual(hub.saved.file.notify, { telegramChat: '77', ntfy: false, about: ['offline', 'urgent', 'mains', 'plan'] });
   assert.equal(hub.saved.secrets.telegram, '123456:ABC-DEF_1234');
   await part.getByRole('button', { name: 'Send a test' }).click();
   await note('chat not found');
@@ -343,8 +343,8 @@ async function checkRest(page) {
   await page.waitForSelector('.card');
   assert.equal(await page.innerText('#summary'), 'На связи 2 из 4');
   await page.setViewportSize({ width: 320, height: 700 });
-  for (const part of ['values', 'calendars', 'history', 'statistics', 'copies', 'events', 'setup', 'state']) {
-    await page.click(`nav a[href="#${part}"]`);
+  for (const part of ['screen', 'values', 'calendars', 'history', 'statistics', 'copies', 'events', 'setup', 'state']) {
+    await page.evaluate((name) => { location.hash = name; }, part); // the screen hides the menu
     await page.locator(`#${part}`).waitFor({ state: 'visible' });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `sideways scroll: ${part}`);
   }
@@ -382,6 +382,59 @@ async function checkAlertTile(page, hub) {
   await page.locator('#panels .card').first().waitFor({ state: 'detached' });
   assert.equal(await page.locator('.tile .big').nth(1).innerText(), 'Alert not known', 'no panels');
   hub.panels = usual;
+}
+
+/** The schedule cannot be read again while the status stays good: an old one is not shown. */
+async function checkOldPlan(shown, next, power, view) {
+  const [panel] = shown({});
+  const at = (read, changes = {}) => ({ ...panel, view: { ...view, read, ...changes } });
+  const late = { minute: 1430, today: [[0, 60, 2]], tomorrow: [[1200, 1260, 2]] };
+  const none = 'Power The power is on';
+  for (const [name, panels, want] of [
+    ['too old', [at('2026-12-31T10:50:00Z')], none],
+    ['after a second midnight', [at('2026-12-29T11:58:00Z')], none],
+    ['after midnight', [at('2026-12-31T11:40:00Z', late)], `${none} Outages today: 20:00–21:00`],
+    ['midnight, no next day', [at('2026-12-31T11:40:00Z', { ...late, tomorrow: undefined })], none],
+    ['the next panel', [at('2026-12-31T10:50:00Z'), at('2026-12-31T11:58:00Z', late)], `${none} Outages today: 00:00–01:00 Tomorrow: 20:00–21:00`],
+    ['read again', [at('2026-12-31T11:59:00Z', { today: [[1140, 1200, 2]] })], `${none} Outages today: 19:00–20:00 Tomorrow: none planned`],
+  ]) {
+    await next(panels);
+    assert.equal(await power(), want, name);
+  }
+}
+
+/** The screen for a tablet: alert, power, weather and values; nothing old looks like now. */
+async function checkScreen(page, hub) {
+  const usual = hub.panels;
+  const view = { read: '2026-12-31T11:58:00Z', minute: 838, group: '3.1', today: [[0, 1080, 1], [1080, 1110, 2], [1110, 1260, 2], [1260, 1440, 3]], tomorrow: [[0, 1440, 1]],
+    weather: { place: EVIL, fresh: true, temp: -3, feels: -7, humidity: 80, wind: 4, code: 71, days: [['2027-01-01', 1, -4]] } };
+  const shown = (changes, miniAlert = 'clear') => [{ ...usual[0], view, status: { ...status, miniAlert, miniSvitlobot: 'power on', miniPowerState: 1, ...changes } }];
+  const cards = page.locator('#wallCards > *');
+  const textOf = async (index) => (await cards.nth(index).innerText()).replace(/\s+/g, ' ');
+  const next = async (panels) => {
+    hub.panels = panels;
+    await page.clock.runFor(11000);
+    await page.waitForLoadState('networkidle');
+  };
+  await page.click('nav a[href="#screen"]');
+  await next(shown({}));
+  assert.ok(await page.locator('header').isHidden(), 'only the screen');
+  assert.ok((await textOf(0)).includes('No alert'), await textOf(0));
+  assert.equal(await textOf(1), 'Power The power is on Outages today: 18:00–21:00; maybe: 21:00–24:00 Tomorrow: none planned'.replace('24:00', '00:00'));
+  assert.equal(await cards.nth(1).locator('.now').count(), 1);
+  assert.ok((await textOf(2)).includes('-3° snow · feels like -7° · humidity 80 % · wind 4 m/s'), await textOf(2));
+  await next(shown({ miniSvitlobot: 'power off', miniPowerEmergency: true }, 'active'));
+  assert.ok((await cards.first().getAttribute('class')).includes('on') && (await textOf(0)).includes('ALERT'));
+  assert.equal(await textOf(1), 'Power The power is off Emergency outages, the schedule does not apply');
+  await checkOldPlan(shown, next, () => textOf(1), view);
+  hub.alive = false;
+  await page.clock.runFor(20000);
+  await page.locator('#wallLost').waitFor();
+  assert.ok((await textOf(0)).includes('Alert not known') && !(await page.innerText('#wallCards')).includes('The power'));
+  hub.alive = true;
+  await next(usual);
+  await page.click('.wallTop a');
+  await page.locator('header').waitFor();
 }
 
 /** A silent Hub: no old "no alert" or "online" may look like the state of now. */
@@ -441,6 +494,7 @@ async function main() {
     await checkLostHub(page, hub);
     await page.selectOption('#language', 'en');
     await checkAlertTile(page, hub);
+    await checkScreen(page, hub);
   } finally {
     await browser.close();
   }
