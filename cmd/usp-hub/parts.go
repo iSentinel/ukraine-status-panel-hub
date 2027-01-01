@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/alerts"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/copies"
@@ -16,10 +19,12 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/notify"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/rules"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/setup"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/source"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/stats"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/web"
 )
 
 // minKey is the shortest key for sending values, in characters.
@@ -35,6 +40,7 @@ type parts struct {
 	key     string        // for the programs that send values
 	copies  *copies.Store // nil: no copies of the settings are wanted
 	phone   *notify.Notifier
+	alerts  *alerts.Server // nil: not wanted
 }
 
 // prepare checks a setup with its secrets. Nothing runs yet, so the page can
@@ -68,6 +74,11 @@ func prepare(file *config.File, secrets setup.Secrets, o options) (*parts, error
 	if made.phone, err = newPhone(file, secrets, made.zone); err != nil {
 		return nil, err
 	}
+	if file.AlertServer {
+		if made.alerts, err = newAlerts(secrets, o); err != nil {
+			return nil, err
+		}
+	}
 	if file.SettingsCopies {
 		made.copies, err = openCopies(o)
 	}
@@ -82,6 +93,17 @@ func newPhone(file *config.File, secrets setup.Secrets, zone *time.Location) (*n
 		wanted = *file.Notify
 	}
 	return notify.New(wanted, file.Language, zone, notify.Secrets{Token: secrets.Telegram, Address: secrets.Ntfy})
+}
+
+// newAlerts prepares the alert server.
+func newAlerts(secrets setup.Secrets, o options) (*alerts.Server, error) {
+	if o.data == "" {
+		return nil, errors.New(`"alertServer" needs the option -data with a folder`)
+	}
+	if !alerts.IsKey(secrets.AlertKey) {
+		return nil, errors.New(`"alertServer" needs USP_HUB_ALERT_KEY with 32 letters and digits`)
+	}
+	return alerts.New(alerts.Options{Listen: o.alertListen, Key: secrets.AlertKey, Token: secrets.AlertsInUA, Folder: o.data}), nil
 }
 
 // listeners get everything that the Hub learns of the panels.
@@ -140,6 +162,28 @@ func (p *parts) start(ctx context.Context) (*values.Board, *calendar.Board) {
 	return board, calendars
 }
 
+// serveOwn adds to the page what the Hub does for the panels.
+func (p *parts) serveOwn(settings *web.Options, all *fleet.Fleet) {
+	if p.alerts != nil {
+		settings.Alerts = p.alerts
+	}
+	settings.Connect = func(ctx context.Context, host netip.Addr) []fleet.Connected {
+		return all.Connect(ctx, p.forPanels(host))
+	}
+}
+
+// startLoops starts everything that works until ctx ends.
+func (p *parts) startLoops(ctx context.Context, all *fleet.Fleet, board *values.Board) *sync.WaitGroup {
+	loops := new(sync.WaitGroup)
+	loops.Go(func() { all.Run(ctx) })
+	loops.Go(func() { rules.New(p.file.Rules, all.Notice, p.phone.Tell).Run(ctx, board.Snapshot) })
+	loops.Go(func() { p.phone.Run(ctx, all.Snapshot, board.Snapshot) })
+	if p.alerts != nil {
+		loops.Go(func() { p.alerts.Run(ctx) })
+	}
+	return loops
+}
+
 // openCopies prepares the folder for the copies of the settings. They hold the
 // names of the Wi-Fi networks and the place of the home, so not everyone at
 // home may download them.
@@ -155,4 +199,14 @@ func openCopies(o options) (*copies.Store, error) {
 		return nil, fmt.Errorf("the folder for the copies of the settings: %w", err)
 	}
 	return store, nil
+}
+
+// forPanels are the settings that lead a panel to this Hub. host is the
+// address of the Hub at home.
+func (p *parts) forPanels(host netip.Addr) map[string]any {
+	settings := map[string]any{}
+	if p.alerts != nil {
+		settings["alertRelay"] = p.alerts.ForPanel(host)
+	}
+	return settings
 }

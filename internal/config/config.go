@@ -53,6 +53,9 @@ type File struct {
 
 	Notify *Notify `json:"notify,omitempty"` // messages to the phone
 	Rules  []Rule  `json:"rules,omitempty"`  // messages about values
+
+	// AlertServer asks the Hub to tell the panels about alerts too.
+	AlertServer bool `json:"alertServer,omitempty"`
 }
 
 // Load reads the file and checks everything in it.

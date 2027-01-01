@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/alerts"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/copies"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
@@ -84,6 +85,8 @@ type Options struct {
 
 	Statistics Statistics
 	Restorer   Restorer // together with Copies
+	Alerts     Alerts   // nil: the Hub has no alert server
+	Connect    Connect  // together with Editor
 }
 
 // answer is the reply of /api/panels.
@@ -96,6 +99,7 @@ type answer struct {
 	Calendars []calendar.Calendar `json:"calendars"`
 	Copies    bool                `json:"copies"` // whether /api/settings is there
 	Setup     bool                `json:"setup"`  // whether /api/setup is there
+	Alerts    *alerts.State       `json:"alerts"` // the alert server, or nothing
 }
 
 // Handler returns the whole web part. The password protects the page (any
@@ -110,7 +114,7 @@ func Handler(source Fleet, board Board, calendars Calendars, past History, optio
 	mux.HandleFunc("GET /api/panels", func(w http.ResponseWriter, _ *http.Request) {
 		now := time.Now()
 		panels, events := source.Snapshot(now)
-		send(w, answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now), options.Copies != nil, options.Editor != nil})
+		send(w, answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now), options.Copies != nil, options.Editor != nil, alertState(options.Alerts, now)})
 	})
 	mux.HandleFunc("GET /api/history", graphs(past))
 	mux.HandleFunc("GET /api/statistics", days(options.Statistics))
@@ -122,6 +126,7 @@ func Handler(source Fleet, board Board, calendars Calendars, past History, optio
 	if options.Editor != nil {
 		addSetup(mux, options.Editor, options.Finder)
 		addPhone(mux, options.Phone)
+		mux.Handle("POST /api/connect", http.NewCrossOriginProtection().Handler(connectPanels(options.Connect)))
 	}
 	all := http.NewServeMux()
 	all.Handle("/", guard(mux, options.Password))

@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata" // time zones for systems without them, such as routers
@@ -25,7 +24,6 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/restore"
-	"github.com/iSentinel/ukraine-status-panel-hub/internal/rules"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/web"
 )
 
@@ -66,6 +64,9 @@ Passwords are read from the environment, never from the file:
   USP_HUB_CALENDAR_NAME  the secret link of the calendar "name" (ICS)
   USP_HUB_TELEGRAM_TOKEN  the token of the Telegram bot that writes to you
   USP_HUB_NTFY        the address of your ntfy topic, https://ntfy.sh/topic
+  USP_HUB_ALERT_KEY   32 letters and digits, the same as on the panels, for the
+                      alert server. The page of the Hub makes one by itself
+  USP_HUB_ALERTS_IN_UA_TOKEN  your token of alerts.in.ua, not needed
 
 More: docs/INSTALL_EN.md
 `
@@ -78,6 +79,8 @@ type options struct {
 	proxmoxToken, valuesKey    string
 	telegramToken, ntfy        string
 	homeToken                  string
+	alertListen                string
+	alertKey, alertsToken      string
 }
 
 // readOptions reads the command line and the environment.
@@ -85,6 +88,7 @@ func readOptions() options {
 	var o options
 	flag.StringVar(&o.panels, "panels", "panels.json", "the file with the panels and the sources of values")
 	flag.StringVar(&o.listen, "listen", ":8080", "address and port of the page")
+	flag.StringVar(&o.alertListen, "alerts", ":8642", "address and port of the alert server, when the setup has one")
 	flag.StringVar(&o.data, "data", "", "folder for the history, the setup of the page and the copies of settings; without it the history ends with the Hub")
 	flag.BoolVar(&o.debug, "debug", false, "write every failed request to the log")
 	flag.BoolVar(&o.showVersion, "version", false, "print the version and stop")
@@ -102,6 +106,8 @@ func readOptions() options {
 	o.valuesKey = os.Getenv("USP_HUB_VALUES_KEY")
 	o.telegramToken = os.Getenv("USP_HUB_TELEGRAM_TOKEN")
 	o.ntfy = os.Getenv("USP_HUB_NTFY")
+	o.alertKey = os.Getenv("USP_HUB_ALERT_KEY")
+	o.alertsToken = os.Getenv("USP_HUB_ALERTS_IN_UA_TOKEN")
 	return o
 }
 
@@ -159,10 +165,8 @@ func runOnce(ctx context.Context, o options, restart func()) error {
 	board, calendars := ready.start(ctx)
 	all := fleet.New(ready.file.Panels, client, board, calendars, past, toCopies)
 	all.Join(ready.file.Groups)
-	var loops sync.WaitGroup
-	loops.Go(func() { all.Run(ctx) })
-	loops.Go(func() { rules.New(ready.file.Rules, all.Notice, ready.phone.Tell).Run(ctx, board.Snapshot) })
-	loops.Go(func() { ready.phone.Run(ctx, all.Snapshot, board.Snapshot) })
+	ready.serveOwn(&settings, all)
+	loops := ready.startLoops(ctx, all, board)
 	defer loops.Wait() // before the history is closed
 	defer stop()
 	slog.Info("USP Hub started", "version", version, "panels", len(ready.file.Panels), "sources", len(ready.file.Sources), "listen", o.listen)

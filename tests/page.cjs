@@ -32,6 +32,7 @@ const reply = {
   ],
   copies: true,
   setup: true,
+  alerts: { port: '8642', panels: ['192.168.1.50', '192.168.1.99'], services: [{ name: 'siren.pp.ua', fresh: true }, { name: 'dan.org.ua', fresh: false }] },
   calendars: [
     { name: 'home', count: 5, seen: now, error: '' },
     { name: EVIL, count: 0, seen: null, error: 'the calendar answered HTTP 404' },
@@ -65,7 +66,7 @@ const setup = {
     groups: [{ main: 'Kitchen', others: ['New'], screens: true }],
     sources: { limits: { type: 'values' } }, show: { Kitchen: ['limits'] },
     calendars: { home: { panels: ['Kitchen', 'New'], remind: 30 } },
-    language: 'uk', timezone: 'Europe/Kyiv', settingsCopies: true,
+    language: 'uk', timezone: 'Europe/Kyiv', settingsCopies: true, alertServer: false,
   },
   known: { calendars: { home: true }, proxmox: false, values: true },
   revision: 'r1',
@@ -107,6 +108,10 @@ function serve(route, hub) {
   }
   if (name === '/api/phone/chats') return route.fulfill({ json: hub.chats });
   if (name === '/api/phone/test') return route.fulfill({ status: 422, body: 'chat not found' });
+  if (name === '/api/connect') {
+    hub.connected = route.request().postDataJSON();
+    return route.fulfill({ json: [{ panel: 'Kitchen', reason: '' }, { panel: EVIL, reason: 'old-firmware' }, { panel: 'New', reason: 'no-answer' }] });
+  }
   if (name === '/api/find') return route.fulfill({ json: [{ host: '192.168.1.60', name: 'Kitchen' }, { host: '192.168.1.61', name: 'usp-pro' }] });
   if (name === '/api/panels') return hub.alive ? route.fulfill({ json: { ...reply, panels: hub.panels } }) : route.abort();
   const file = path.join(STATIC, name === '/' ? 'index.html' : name);
@@ -268,7 +273,7 @@ async function checkSetup(page, hub) {
   await page.locator('#setupNote', { hasText: 'Saved' }).waitFor();
   const plain = { ...setup.file, show: { Kitchen: ['limits'], [EVIL]: [], New: [] }, rules: [],
     notify: { ntfy: false, about: ['offline', 'restart', 'urgent', 'mains', 'plan'] } };
-  assert.deepEqual(hub.saved, { file: plain, secrets: { calendars: { home: '' }, proxmox: '', homeAssistant: '', values: '' }, revision: 'r1' });
+  assert.deepEqual(hub.saved, { file: plain, secrets: { calendars: { home: '' }, proxmox: '', homeAssistant: '', values: '', alertsInUa: '' }, revision: 'r1' });
 
   await page.click('#setupPanels .filters button:first-child');
   await panels.nth(4).waitFor();
@@ -304,6 +309,7 @@ async function checkSetup(page, hub) {
   assert.equal(await panels.count(), 3, 'the form shows what the Hub has now');
   await checkRules(page, hub, save);
   await checkPhone(page, hub, save);
+  await checkService(page, hub, save);
   await page.click('nav a[href="#state"]');
 }
 
@@ -376,6 +382,23 @@ async function checkPhone(page, hub, save) {
   assert.equal(hub.saved.secrets.telegram, '123456:ABC-DEF_1234');
   await part.getByRole('button', { name: 'Send a test' }).click();
   await note('chat not found');
+}
+
+/** The alert server: it is turned on, shows its state, and the panels learn the address of the Hub. */
+async function checkService(page, hub, save) {
+  const part = page.locator('#setupOther section').nth(1);
+  assert.ok((await part.innerText()).includes('siren.pp.ua: fresh data, dan.org.ua: old data. Connected panels: Kitchen, 192.168.1.99'), await part.innerText());
+  await part.getByRole('checkbox', { name: 'tells the panels' }).check();
+  await part.getByLabel('Token of alerts.in.ua').fill('my-token');
+  await save();
+  await page.clock.runFor(1500);
+  await page.locator('#setupNote', { hasText: 'Saved' }).waitFor();
+  assert.deepEqual([hub.saved.file.alertServer, hub.saved.secrets.alertsInUa], [true, 'my-token']);
+  await part.getByLabel('IP address of the Hub').fill('192.168.1.10');
+  await part.getByRole('button', { name: 'Connect all panels' }).click();
+  await page.locator('#setupNote', { hasText: `${EVIL}: the firmware cannot do this yet` }).waitFor();
+  assert.ok((await page.innerText('#setupNote')).includes('New: The panel does not answer'));
+  assert.deepEqual(hub.connected, { host: '192.168.1.10' });
 }
 
 /** The chosen language stays, a phone has no sideways scroll, names never run as code. */
