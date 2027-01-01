@@ -284,5 +284,6 @@ func decode(raw []byte) (Status, error) {
 	if status.Alert == "" || status.Uptime < 0 {
 		return Status{}, ErrBadAnswer
 	}
-	return status, json.Unmarshal(raw, &status.Network) // it takes every form of its parts
+	err = json.Unmarshal(raw, &status.Network) // it takes every form of its parts
+	return status, err
 }
