@@ -34,6 +34,7 @@ type model struct {
 	slow     float64        // how much longer every turn takes on this panel
 	alert    string
 	silent   bool // it does not answer
+	late     bool // it answers only after some seconds
 	secret   bool // its settings have a password inside
 	booted   time.Time
 
@@ -92,6 +93,9 @@ func (h *home) use(target config.Panel, do func(m *model) error) error {
 	wait := 50 * time.Millisecond
 	if m.silent {
 		wait = 4 * time.Second
+	}
+	if m.late {
+		wait = 7 * time.Second
 	}
 	m.Unlock()
 	time.Sleep(wait) // without the lock: the test must not stop the time
@@ -319,6 +323,31 @@ func TestAlertOnTheMainPanelStopsTheWork(t *testing.T) {
 			if one.changes+one.turns != 0 {
 				t.Errorf("%s got settings or a screen", name)
 			}
+		}
+	})
+}
+
+// Slow panels delay the last one of their group. An alert that began there
+// meanwhile is not known yet, so the old "no alert" must not count.
+func TestOldCalmIsNotBelieved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at, list, wanted := sevenPanels(t)
+		for _, name := range wanted.Others[:5] {
+			at.panels[name].late = true
+		}
+		last := at.panels[wanted.Others[5]]
+		startGroup(t, at, list, wanted)
+		pass(calmFor)
+		last.with(func() { last.alert = "active" })
+		before := last.changes + last.turns
+		pass(10 * time.Minute)
+		if last.changes+last.turns != before {
+			t.Error("a panel with an alert was changed")
+		}
+		last.with(func() { last.alert = "clear" })
+		pass(10 * time.Minute)
+		if last.changes == 0 {
+			t.Error("the panel never got the settings")
 		}
 	})
 }

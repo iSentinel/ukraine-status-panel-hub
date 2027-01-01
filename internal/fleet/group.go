@@ -98,7 +98,7 @@ func (f *Fleet) calm(index int) (panel.Status, bool) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	entry := f.entries[index]
-	if entry.State != Online || entry.Reason != "" || entry.Status.Alert != "clear" {
+	if entry.State != Online || entry.Reason != "" || entry.Status.Alert != "clear" || time.Since(*entry.Seen) > calmFor {
 		return panel.Status{}, false
 	}
 	return *entry.Status, true

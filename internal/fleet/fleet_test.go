@@ -87,6 +87,8 @@ func TestRestarts(t *testing.T) {
 		"no restart":                  {1000, 1060, time.Minute, false},
 		"clock a little slow":         {1000, 1030, time.Minute, false},
 		"smaller uptime":              {1000, 5, time.Minute, true},
+		"restart soon after a start":  {30, 50, time.Minute, true},
+		"no restart after a start":    {30, 82, time.Minute, false}, // the first answer came late
 		"restart in a long silence":   {100, 3000, time.Hour, true},
 		"long silence, no restart":    {100, 3700, time.Hour, false},
 		"asked twice in a short time": {100, 100, time.Millisecond, false},
