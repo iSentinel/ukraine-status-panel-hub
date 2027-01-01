@@ -143,6 +143,18 @@ func sameHost(host string) string {
 	return name
 }
 
+// ErrPanel means that a name or an address of a panel cannot be right.
+var ErrPanel = errors.New("wrong panel")
+
+// NewPanel makes a panel that is not in the file.
+func NewPanel(name, host string) (Panel, error) {
+	made := Panel{Name: name, Host: host, User: defaultUser}
+	if err := check(made); err != nil {
+		return Panel{}, fmt.Errorf("%w: %w", ErrPanel, err)
+	}
+	return made, nil
+}
+
 // check looks at the values of one panel.
 func check(panel Panel) error {
 	if strings.TrimSpace(panel.Name) == "" ||

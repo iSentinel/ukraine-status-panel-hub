@@ -4,7 +4,9 @@
 // settings (GET /api/export). It sends values to the "Home server" screen
 // (POST /api/widgets) and calendar events. For panels that work together it
 // also changes settings (POST /api/config) and chooses the screen
-// (POST /api/screen). It never restarts a panel and never installs firmware.
+// (POST /api/screen). Only when the owner asks for it, it puts a copy of the
+// settings back (POST /api/import), after which the panel starts again. It
+// never installs firmware.
 package panel
 
 import (
@@ -28,6 +30,7 @@ const (
 	eventsPath     = "/api/events"
 	exportPath     = "/api/export"
 	configPath     = "/api/config"
+	importPath     = "/api/import"
 	screenPath     = "/api/screen"
 	connectTimeout = 4 * time.Second
 	replyTimeout   = 8 * time.Second // the whole request, the login included
@@ -159,6 +162,12 @@ func (c *Client) Change(ctx context.Context, target config.Panel, body []byte) e
 	return c.post(ctx, target, configPath, body)
 }
 
+// Import restores settings of a copy on one panel. Settings that the body does
+// not name stay as they are. The panel answers and then starts again.
+func (c *Client) Import(ctx context.Context, target config.Panel, body []byte) error {
+	return c.post(ctx, target, importPath, body)
+}
+
 // Turn makes a panel show a screen now, for one full turn.
 func (c *Client) Turn(ctx context.Context, target config.Panel, screen string) error {
 	return c.post(ctx, target, screenPath, []byte(url.Values{"page": {screen}}.Encode()))
@@ -208,7 +217,7 @@ func (c *Client) send(ctx context.Context, target config.Panel, method, path str
 		return nil, err
 	}
 	switch path {
-	case widgetsPath, configPath:
+	case widgetsPath, configPath, importPath:
 		request.Header.Set("Content-Type", "application/json")
 	case screenPath:
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")

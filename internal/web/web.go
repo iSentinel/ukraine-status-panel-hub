@@ -83,6 +83,7 @@ type Options struct {
 	Phone    Phone           // together with Editor
 
 	Statistics Statistics
+	Restorer   Restorer // together with Copies
 }
 
 // answer is the reply of /api/panels.
@@ -116,6 +117,7 @@ func Handler(source Fleet, board Board, calendars Calendars, past History, optio
 	if options.Copies != nil {
 		mux.HandleFunc("GET /api/settings", listCopies(options.Copies))
 		mux.HandleFunc("GET /api/settings/{id}", giveCopy(options.Copies))
+		mux.Handle("POST /api/settings/{id}/restore", http.NewCrossOriginProtection().Handler(restoreCopy(options.Restorer)))
 	}
 	if options.Editor != nil {
 		addSetup(mux, options.Editor, options.Finder)

@@ -207,7 +207,7 @@ func TestPassword(t *testing.T) {
 	}
 }
 
-func TestChangeAndTurn(t *testing.T) {
+func TestChangeImportAndTurn(t *testing.T) {
 	var got string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -217,6 +217,9 @@ func TestChangeAndTurn(t *testing.T) {
 	client, target := NewClient(""), config.Panel{Host: strings.TrimPrefix(server.URL, "http://")}
 	if err := client.Change(t.Context(), target, []byte("{}")); err != nil || got != "POST /api/config application/json {}" {
 		t.Errorf("settings: %v, %s", err, got)
+	}
+	if err := client.Import(t.Context(), target, []byte("{}")); err != nil || got != "POST /api/import application/json {}" {
+		t.Errorf("a copy: %v, %s", err, got)
 	}
 	if err := client.Turn(t.Context(), target, "weather2"); err != nil ||
 		got != "POST /api/screen application/x-www-form-urlencoded page=weather2" {

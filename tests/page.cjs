@@ -98,6 +98,10 @@ function serve(route, hub) {
   if (name === '/api/settings') return hub.alive ? route.fulfill({ json: savedCopies(url.searchParams.get('panel')) }) : route.abort();
   if (name === '/api/setup') return serveSetup(route, hub);
   if (name === '/api/statistics') return route.fulfill({ json: statistics(url.searchParams.get('panel')) });
+  if (name.endsWith('/restore')) {
+    hub.restored = [name, route.request().postDataJSON()];
+    return route.fulfill(hub.refusal ? { status: 409, body: hub.refusal } : { status: 204 });
+  }
   if (name === '/api/phone/chats') return route.fulfill({ json: hub.chats });
   if (name === '/api/phone/test') return route.fulfill({ status: 422, body: 'chat not found' });
   if (name === '/api/find') return route.fulfill({ json: [{ host: '192.168.1.60', name: 'Kitchen' }, { host: '192.168.1.61', name: 'usp-pro' }] });
@@ -206,6 +210,32 @@ async function checkCopies(page) {
   const link = new URL(await cards.nth(1).locator('a').getAttribute('href'), 'http://hub.local/');
   assert.equal(link.pathname, '/api/settings/20261231T100000Z');
   assert.equal(link.searchParams.get('panel'), EVIL);
+  await page.click('nav a[href="#state"]');
+}
+
+/** A copy goes back to its panel only after a question, and a new panel takes the place of an old one. */
+async function checkRestore(page, hub) {
+  await page.click('nav a[href="#copies"]');
+  const card = page.locator('#copyCards .card').first();
+  const note = (text) => page.locator('#copyNote', { hasText: text }).waitFor();
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await card.getByRole('button', { name: 'Put back' }).first().click();
+  assert.equal(hub.restored, undefined, 'the owner said no');
+  page.on('dialog', (dialog) => dialog.accept());
+  hub.refusal = 'there is an air alert now';
+  await card.getByRole('button', { name: 'Put back' }).first().click();
+  await note(hub.refusal);
+  hub.refusal = '';
+  await card.getByRole('button', { name: 'Put back' }).first().click();
+  await note('Done, the panel starts again');
+  assert.deepEqual(hub.restored, ['/api/settings/20261231T100000Z/restore', { panel: 'Kitchen', host: '' }]);
+
+  await card.getByRole('button', { name: 'Replace with a new panel' }).click();
+  await card.getByRole('button', { name: 'usp-pro 192.168.1.61' }).click();
+  await note('the new panel has the settings');
+  assert.deepEqual(hub.restored[1], { panel: 'Kitchen', host: '192.168.1.61' });
+  const panels = setup.file.panels.map((panel) => (panel.name === 'Kitchen' ? { ...panel, host: '192.168.1.61', user: '' } : panel));
+  assert.deepEqual(hub.saved, { file: { ...setup.file, panels }, secrets: {}, revision: 'r1' });
   await page.click('nav a[href="#state"]');
 }
 
@@ -390,6 +420,7 @@ async function main() {
     await checkHistory(page);
     await checkStatistics(page);
     await checkCopies(page);
+    await checkRestore(page, hub);
     await checkSetup(page, hub);
     await checkRest(page);
     await checkLostHub(page, hub);

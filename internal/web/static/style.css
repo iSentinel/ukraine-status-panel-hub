@@ -100,6 +100,8 @@ button { font: inherit; font-size: 14px; min-height: 36px; padding: 6px 14px; bo
 button:hover { border-color: var(--mut); }
 button:disabled { opacity: .5; cursor: default; }
 button.main { border-color: var(--good); background: var(--good); color: var(--card); font-weight: 600; }
+button.small { min-height: 0; padding: 4px 10px; }
+#copyCards li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }
 button.quiet { min-height: 0; padding: 4px 8px; border: 0; background: none; color: var(--bad); }
 .items { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 .item { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; }
