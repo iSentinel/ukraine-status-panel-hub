@@ -100,6 +100,35 @@ func TestSetupOnThePage(t *testing.T) {
 	}
 }
 
+// Two windows change only a secret. The second one must not replace the first.
+func TestOldWindowCannotReplaceASecret(t *testing.T) {
+	folder := t.TempDir()
+	hub := startHub(t, folder)
+	save := func(seen, key string) int {
+		code, _ := ask(t, "PUT", hub+"/api/setup", `{"file":{"panels":[{"name":"Kitchen","host":"127.0.0.1:1"}],"sources":{"ai":{"type":"values"}}},`+
+			`"secrets":{"values":"`+key+`"},"revision":"`+seen+`"}`)
+		return code
+	}
+	_, empty := ask(t, "GET", hub+"/api/setup", "")
+	if code := save(revision(empty), "the-key-at-the-start"); code != 204 {
+		t.Fatalf("HTTP %d", code)
+	}
+	_, both := ask(t, "GET", hub+"/api/setup", "")
+	if code := save(revision(both), "the-key-of-the-first-window"); code != 204 {
+		t.Errorf("the first window: HTTP %d", code)
+	}
+	if code := save(revision(both), "the-key-of-the-second-window"); code != 409 {
+		t.Errorf("the second window: HTTP %d", code)
+	}
+	raw, err := os.ReadFile(filepath.Join(folder, "setup.json"))
+	if err != nil || !strings.Contains(string(raw), "the-key-of-the-first-window") {
+		t.Errorf("the wrong key was kept: %v", err)
+	}
+	if _, after := ask(t, "GET", hub+"/api/setup", ""); strings.Contains(after, "the-key") {
+		t.Errorf("a secret left the Hub: %s", after)
+	}
+}
+
 func TestEmptyListNeedsAPageThatCanFillIt(t *testing.T) {
 	o := options{panels: "no-such-file.json", data: t.TempDir()}
 	if err := run(t.Context(), o); err == nil || !strings.Contains(err.Error(), "no-such-file.json") {

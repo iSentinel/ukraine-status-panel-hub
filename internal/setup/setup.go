@@ -7,6 +7,8 @@
 package setup
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,12 +65,14 @@ func (s Secrets) For(file *config.File) Secrets {
 type stored struct {
 	File    json.RawMessage `json:"file"`
 	Secrets Secrets         `json:"secrets"`
+	Saves   int             `json:"saves"` // how many times the page has saved
 }
 
 // Store reads and writes the setup.
 type Store struct {
 	given  string // panels.json
 	edited string // the file of the page; "" without a data folder
+	saves  int    // as in the file of the page
 }
 
 // Open prepares a store. folder may be empty: then nothing can be saved.
@@ -86,7 +90,7 @@ func (s *Store) Load() (file *config.File, secrets Secrets, isEmpty bool, err er
 	if s.edited != "" {
 		raw, err := os.ReadFile(s.edited)
 		if err == nil {
-			file, secrets, err = parse(raw)
+			file, secrets, err = s.parse(raw)
 			if err != nil {
 				err = fmt.Errorf("the file %s: %w", s.edited, err)
 			}
@@ -104,11 +108,12 @@ func (s *Store) Load() (file *config.File, secrets Secrets, isEmpty bool, err er
 }
 
 // parse checks the file of the page as strictly as panels.json.
-func parse(raw []byte) (*config.File, Secrets, error) {
+func (s *Store) parse(raw []byte) (*config.File, Secrets, error) {
 	var all stored
 	if err := json.Unmarshal(raw, &all); err != nil {
 		return nil, Secrets{}, err
 	}
+	s.saves = all.Saves
 	file, err := config.Parse(all.File)
 	return file, all.Secrets, err
 }
@@ -119,7 +124,7 @@ func (s *Store) Save(file *config.File, secrets Secrets) error {
 	if err != nil {
 		return err
 	}
-	raw, err := json.MarshalIndent(stored{text, secrets.For(file)}, "", "  ")
+	raw, err := json.MarshalIndent(stored{text, secrets.For(file), s.saves + 1}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -135,6 +140,16 @@ func (s *Store) Save(file *config.File, secrets Secrets) error {
 	}
 	if err != nil {
 		os.Remove(next.Name())
+		return err
 	}
-	return err
+	s.saves++
+	return nil
+}
+
+// Revision changes with every change of the setup. The number of saves stands
+// for a new secret alone: nothing about the secrets may be seen from outside.
+func (s *Store) Revision(file *config.File) string {
+	text, _ := json.Marshal(file) // plain texts and numbers always work
+	sum := sha256.Sum256(fmt.Appendf(text, "%d", s.saves))
+	return hex.EncodeToString(sum[:8])
 }

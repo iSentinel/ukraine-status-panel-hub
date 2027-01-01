@@ -1,9 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -65,21 +62,14 @@ func (e *editor) Setup() web.Setup {
 	for name := range all.Calendars {
 		known.Calendars[name] = true
 	}
-	return web.Setup{File: e.file, Known: known, Revision: revisionOf(e.file)}
-}
-
-// revisionOf changes with every change of the setup.
-func revisionOf(file *config.File) string {
-	text, _ := json.Marshal(file) // plain texts and numbers always work
-	sum := sha256.Sum256(text)
-	return hex.EncodeToString(sum[:8])
+	return web.Setup{File: e.file, Known: known, Revision: e.store.Revision(e.file)}
 }
 
 // Save checks a new setup, writes it and starts the Hub again with it.
 func (e *editor) Save(change web.SetupChange) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if change.Revision != revisionOf(e.file) {
+	if change.Revision != e.store.Revision(e.file) {
 		return web.ErrOldSetup
 	}
 	file, err := config.Parse(change.File)
