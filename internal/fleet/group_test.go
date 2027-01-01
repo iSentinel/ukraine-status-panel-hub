@@ -33,9 +33,10 @@ type model struct {
 	lacks    []string       // screens that it does not have
 	slow     float64        // how much longer every turn takes on this panel
 	alert    string
-	silent   bool // it does not answer
-	late     bool // it answers only after some seconds
-	secret   bool // its settings have a password inside
+	silent   bool          // it does not answer
+	late     bool          // it answers only after some seconds
+	secret   bool          // its settings have a password inside
+	reading  time.Duration // how much longer its settings take
 	booted   time.Time
 
 	shown   int // place in the list of its screens
@@ -116,6 +117,7 @@ func (h *home) Read(_ context.Context, target config.Panel) (status panel.Status
 }
 
 func (h *home) Settings(_ context.Context, target config.Panel) (export []byte, err error) {
+	time.Sleep(h.panels[target.Name].reading)
 	err = h.use(target, func(m *model) error {
 		all := exported(h.t)
 		all["clock"], all["hostname"] = m.settings, target.Name
@@ -350,6 +352,40 @@ func TestOldCalmIsNotBelieved(t *testing.T) {
 			t.Error("the panel never got the settings")
 		}
 	})
+}
+
+// "No alert" can also become old while the settings of a panel are read.
+func TestCalmEndsWhileSettingsAreRead(t *testing.T) {
+	for old, fresh := range []int{1, 0} { // places of the main and the other panel
+		t.Run([]string{"main", "other"}[old], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				at, list, wanted := sevenPanels(t)
+				list, wanted.Others = list[:2], wanted.Others[:1]
+				other, late := at.panels[list[1].Name], at.panels[list[old].Name]
+				other.reading = 2 * time.Second
+				f := New(list, at, turns{}, nothing{}, &noHistory{}, nil)
+				f.Join([]config.Group{wanted})
+				share := func(panels ...int) {
+					for _, index := range panels {
+						f.poll(t.Context(), index)
+					}
+					f.shareSettings(t.Context(), f.groups[0])
+				}
+				f.poll(t.Context(), old)
+				pass(calmFor - time.Second)
+				late.alert = "active"
+				share(fresh)
+				if other.changes != 0 {
+					t.Errorf("%s has an alert, but settings were sent", list[old].Name)
+				}
+				late.alert = "clear"
+				share(0, 1)
+				if other.changes != 1 {
+					t.Errorf("after a new answer of %s: %d changes", list[old].Name, other.changes)
+				}
+			})
+		})
+	}
 }
 
 func TestOldSettingsOfTheMainPanelAreNotSent(t *testing.T) {
