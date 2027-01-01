@@ -12,6 +12,8 @@ itself.
 
 ## What to write into panels.json
 
+The same can be set in the browser: [SETUP.md](SETUP.md).
+
 ```json
 {
   "language": "en",

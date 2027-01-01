@@ -30,11 +30,11 @@ var (
 // Source is one source of values. Which fields it needs depends on its type.
 type Source struct {
 	Type    string `json:"type"`
-	Title   string `json:"title"`   // the title on the screen
-	Address string `json:"address"` // nut: address and port of upsd
-	UPS     string `json:"ups"`     // nut: the name of the UPS there
-	URL     string `json:"url"`     // proxmox: https://ADDRESS:8006
-	CA      string `json:"ca"`      // proxmox: the file pve-root-ca.pem
+	Title   string `json:"title,omitempty"`   // the title on the screen
+	Address string `json:"address,omitempty"` // nut: address and port of upsd
+	UPS     string `json:"ups,omitempty"`     // nut: the name of the UPS there
+	URL     string `json:"url,omitempty"`     // proxmox: https://ADDRESS:8006
+	CA      string `json:"ca,omitempty"`      // proxmox: the file pve-root-ca.pem
 }
 
 // checkSources checks the sources and which panel shows which of them.

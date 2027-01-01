@@ -7,6 +7,8 @@ of USP Mini. With the Hub you do not need the script `calendar_push.py`.
 
 ## Setup
 
+In the browser: [SETUP.md](SETUP.md). Or in the file:
+
 1. Find the link of the calendar in the ICS format. In Google Calendar it is
    "Secret address in iCal format" in the settings of the calendar. Outlook,
    iCloud and Nextcloud give such a link too. The Hub takes links that begin

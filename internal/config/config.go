@@ -32,23 +32,23 @@ var hostPattern = regexp.MustCompile(`^[a-zA-Z0-9.-]{1,253}(:([0-9]{1,5}))?$`)
 type Panel struct {
 	Name string `json:"name"`
 	Host string `json:"host"`
-	User string `json:"user"`
+	User string `json:"user,omitempty"`
 }
 
 // File is everything that the file can hold. Only the panels are needed.
 type File struct {
 	Panels   []Panel             `json:"panels"`
-	Language string              `json:"language"` // of the values on the panels
-	Sources  map[string]Source   `json:"sources"`
-	Show     map[string][]string `json:"show"` // panel name: its sources
+	Language string              `json:"language,omitempty"` // of the values on the panels
+	Sources  map[string]Source   `json:"sources,omitempty"`
+	Show     map[string][]string `json:"show,omitempty"` // panel name: its sources
 
 	// SettingsCopies asks the Hub to keep copies of the settings of the panels.
-	SettingsCopies bool `json:"settingsCopies"`
+	SettingsCopies bool `json:"settingsCopies,omitempty"`
 
-	Groups []Group `json:"groups"` // panels that work together
+	Groups []Group `json:"groups,omitempty"` // panels that work together
 
-	Timezone  string              `json:"timezone"` // of the panels
-	Calendars map[string]Calendar `json:"calendars"`
+	Timezone  string              `json:"timezone,omitempty"` // of the panels
+	Calendars map[string]Calendar `json:"calendars,omitempty"`
 }
 
 // Load reads the file and checks everything in it.
@@ -65,11 +65,11 @@ func Load(path string) (*File, error) {
 	if len(raw) > maxFileBytes {
 		return nil, fmt.Errorf("the file is larger than %d bytes", maxFileBytes)
 	}
-	return parse(raw)
+	return Parse(raw)
 }
 
-// parse turns the text of the file into checked values.
-func parse(raw []byte) (*File, error) {
+// Parse turns the text of the file into checked values.
+func Parse(raw []byte) (*File, error) {
 	var file File
 	// Some Windows editors put an invisible mark at the start of the file.
 	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))

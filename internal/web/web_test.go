@@ -36,7 +36,7 @@ func ask(password, method, path string, change func(*http.Request)) *httptest.Re
 	}
 	recorder := httptest.NewRecorder()
 	board := values.NewBoard([]string{"ups", "limits"}, nil)
-	options := Options{"1.2.3", password, testKey, map[string]bool{"limits": true}, saved{}}
+	options := Options{"1.2.3", password, testKey, map[string]bool{"limits": true}, saved{}, desk{}, desk{}}
 	Handler(fixed{}, board, calendar.NewBoard(nil, time.UTC), past{}, options).ServeHTTP(recorder, request)
 	return recorder
 }

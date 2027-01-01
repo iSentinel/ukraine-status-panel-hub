@@ -31,6 +31,7 @@ const reply = {
     { name: 'pve', seen: null, fresh: false, error: 'no route', screen: null },
   ],
   copies: true,
+  setup: true,
   calendars: [
     { name: 'home', count: 5, seen: now, error: '' },
     { name: EVIL, count: 0, seen: null, error: 'the calendar answered HTTP 404' },
@@ -52,6 +53,26 @@ function graphs(query) {
 const savedCopies = (panel) => ['20261231T100000Z', '20261230T100000Z', '20261201T100000Z']
   .slice(0, { Kitchen: 3, [EVIL]: 1 }[panel] || 0).map((id) => ({ id, time: `2026-12-${id.slice(6, 8)}T10:00:00Z` }));
 
+const setup = {
+  file: {
+    panels: [{ name: 'Kitchen', host: '192.168.1.50', user: 'me' }, { name: EVIL, host: '192.168.1.51' }, { name: 'New', host: '192.168.1.52' }],
+    groups: [{ main: 'Kitchen', others: ['New'], screens: true }],
+    sources: { limits: { type: 'values' } }, show: { Kitchen: ['limits'] },
+    calendars: { home: { panels: ['Kitchen', 'New'], remind: 30 } },
+    language: 'uk', timezone: 'Europe/Kyiv', settingsCopies: true,
+  },
+  known: { calendars: { home: true }, proxmox: false, values: true },
+  revision: 'r1',
+};
+
+/** Answers the requests of the part "Setup" and keeps what the page saves. */
+function serveSetup(route, hub) {
+  const request = route.request();
+  if (request.method() === 'GET') return route.fulfill({ json: setup });
+  hub.saved = request.postDataJSON();
+  return route.fulfill(hub.refusal ? { status: 422, body: hub.refusal } : { status: 204 });
+}
+
 /** All keys of an object with the keys inside its objects. */
 const keys = (object, before = '') => Object.entries(object).flatMap(([key, value]) =>
   (typeof value === 'object' ? keys(value, `${before}${key}.`) : `${before}${key}`)).sort();
@@ -69,6 +90,8 @@ function serve(route, hub) {
   const name = url.pathname;
   if (name === '/api/history') return hub.alive ? route.fulfill({ json: graphs(url.searchParams) }) : route.abort();
   if (name === '/api/settings') return hub.alive ? route.fulfill({ json: savedCopies(url.searchParams.get('panel')) }) : route.abort();
+  if (name === '/api/setup') return serveSetup(route, hub);
+  if (name === '/api/find') return route.fulfill({ json: [{ host: '192.168.1.60', name: 'Kitchen' }, { host: '192.168.1.61', name: 'usp-pro' }] });
   if (name === '/api/panels') return hub.alive ? route.fulfill({ json: { ...reply, panels: hub.panels } }) : route.abort();
   const file = path.join(STATIC, name === '/' ? 'index.html' : name);
   return route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(file)] });
@@ -155,6 +178,56 @@ async function checkCopies(page) {
   await page.click('nav a[href="#state"]');
 }
 
+/** The form of the setup: nothing changes by itself, every part arrives at the Hub. */
+async function checkSetup(page, hub) {
+  await page.click('nav a[href="#setup"]');
+  const panels = page.locator('#setupPanels .item');
+  await panels.nth(2).waitFor();
+  const save = async () => {
+    hub.saved = null;
+    await page.click('#setupSave');
+  };
+  await save();
+  await page.clock.runFor(1500);
+  await page.locator('#setupNote', { hasText: 'Saved' }).waitFor();
+  const plain = { ...setup.file, show: { Kitchen: ['limits'], [EVIL]: [], New: [] } };
+  assert.deepEqual(hub.saved, { file: plain, secrets: { calendars: { home: '' }, proxmox: '', values: '' }, revision: 'r1' });
+
+  await page.click('#setupPanels .filters button:first-child');
+  await panels.nth(4).waitFor();
+  assert.equal(await panels.nth(3).locator('input').first().inputValue(), '192.168.1.60', 'the name is taken already');
+  await panels.nth(4).locator('input').first().fill('Hall');
+  await panels.nth(4).locator('input').first().press('Tab');
+  assert.ok(await panels.nth(4).locator('input').nth(1).evaluate((input) => input === document.activeElement), 'Tab goes to the next field');
+  await panels.nth(1).locator('button').click(); // removes the panel with the odd name
+  await page.locator('#setupChoices .item').first().getByRole('checkbox', { name: 'Hall' }).check();
+  await panels.nth(2).locator('input').nth(1).fill('http://wrong');
+  await save();
+  assert.equal(hub.saved, null, 'a wrong address stays on the page');
+  await panels.nth(2).locator('input').nth(1).fill('192.168.1.60');
+  hub.refusal = 'two panels have the name "a"';
+  await save();
+  await page.locator('#setupNote', { hasText: hub.refusal }).waitFor();
+  hub.refusal = '';
+  assert.deepEqual(hub.saved.file.groups, [{ main: 'Kitchen', others: ['New', 'Hall'], screens: true }]);
+  assert.deepEqual(hub.saved.file.panels.map((panel) => panel.name), ['Kitchen', 'New', '192.168.1.60', 'Hall']);
+
+  await page.getByRole('button', { name: 'Add a source' }).click();
+  const source = page.locator('#setupChoices .item').last();
+  await source.getByLabel('What it is').selectOption('Proxmox server');
+  await source.getByLabel('Short name').fill('pve');
+  await source.getByLabel('Address').fill('https://192.168.1.5:8006');
+  await source.getByLabel('Token').fill('a@pve!b=c');
+  await source.getByRole('checkbox', { name: 'New' }).check();
+  await save();
+  await page.clock.runFor(1500);
+  await page.locator('#setupNote', { hasText: 'Saved' }).waitFor();
+  assert.deepEqual(hub.saved.file.sources.pve, { type: 'proxmox', url: 'https://192.168.1.5:8006' });
+  assert.deepEqual([hub.saved.file.show.New, hub.saved.secrets.proxmox], [['pve'], 'a@pve!b=c']);
+  assert.equal(await panels.count(), 3, 'the form shows what the Hub has now');
+  await page.click('nav a[href="#state"]');
+}
+
 /** The chosen language stays, a phone has no sideways scroll, names never run as code. */
 async function checkRest(page) {
   await page.selectOption('#language', 'ru');
@@ -162,8 +235,9 @@ async function checkRest(page) {
   await page.waitForSelector('.card');
   assert.equal(await page.innerText('#summary'), 'На связи 2 из 4');
   await page.setViewportSize({ width: 320, height: 700 });
-  for (const part of ['values', 'calendars', 'history', 'copies', 'events', 'state']) {
+  for (const part of ['values', 'calendars', 'history', 'copies', 'events', 'setup', 'state']) {
     await page.click(`nav a[href="#${part}"]`);
+    await page.locator(`#${part}`).waitFor({ state: 'visible' });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `sideways scroll: ${part}`);
   }
   const back = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -252,6 +326,7 @@ async function main() {
     await checkEnglish(page);
     await checkHistory(page);
     await checkCopies(page);
+    await checkSetup(page, hub);
     await checkRest(page);
     await checkLostHub(page, hub);
     await page.selectOption('#language', 'en');
