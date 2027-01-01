@@ -9,6 +9,7 @@ package share
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -42,6 +43,7 @@ const (
 var (
 	errFull = errors.New("the Hub keeps too many answers already")
 	errSlow = errors.New("the source has not answered yet")
+	errOld  = errors.New("the answer of the source is too old")
 )
 
 // answer is what the Hub knows about one address.
@@ -116,11 +118,11 @@ func (s *Store) load(one *answer, now time.Time) {
 	done := make(chan struct{})
 	one.busy = done
 	go func() {
-		body, kind, age, err := s.download(one.address, one.fresh)
+		body, kind, at, err := s.download(one.address, one.fresh)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if err == nil {
-			one.body, one.kind, one.at, one.next = body, kind, time.Now().Add(-age), time.Time{}
+			one.body, one.kind, one.at, one.next = body, kind, at, time.Time{}
 		} else {
 			one.next = time.Now().Add(retryAfter)
 			name, _, _ := strings.Cut(one.address, "/")
@@ -131,36 +133,55 @@ func (s *Store) load(one *answer, now time.Time) {
 	}()
 }
 
-// download asks a source for the body, its type and its age: a cache on the way
-// can have kept it. An answer that is too old already is not good.
-func (s *Store) download(address string, fresh time.Duration) (body []byte, kind string, age time.Duration, err error) {
+// download asks a source for the body, its type and the time when it was new: a
+// cache on the way can have kept it. An answer that is too old already is not
+// good.
+func (s *Store) download(address string, fresh time.Duration) (body []byte, kind string, at time.Time, err error) {
 	request, err := http.NewRequest(http.MethodGet, "https://"+address, nil)
 	if err != nil {
-		return nil, "", 0, err
+		return nil, "", at, err
 	}
 	request.Header.Set("User-Agent", "USP-Hub")
 	request.Header.Set("Accept", "application/json")
+	began := time.Now() // the time of the transfer counts as age too
 	reply, err := s.http.Do(request)
 	if err != nil {
 		var full *url.Error
 		if errors.As(err, &full) {
 			err = full.Err // without the address: it can hold the place of the home
 		}
-		return nil, "", 0, err
+		return nil, "", at, err
 	}
 	defer reply.Body.Close()
 	if reply.StatusCode != http.StatusOK {
-		return nil, "", 0, fmt.Errorf("HTTP %d", reply.StatusCode)
+		return nil, "", at, fmt.Errorf("HTTP %d", reply.StatusCode)
 	}
-	seconds, _ := strconv.ParseUint(reply.Header.Get("Age"), 10, 31)
-	if age = time.Duration(seconds) * time.Second; age >= fresh {
-		return nil, "", 0, fmt.Errorf("the answer is %s old", age)
+	age, err := ageOf(reply.Header)
+	if err != nil {
+		return nil, "", at, err
 	}
+	at = began.Add(-age)
 	body, err = io.ReadAll(io.LimitReader(reply.Body, maxAnswer+1))
 	if err == nil && len(body) > maxAnswer {
 		err = errors.New("the answer is too long")
 	}
-	return body, reply.Header.Get("Content-Type"), age, err
+	if err == nil && time.Since(at) >= fresh {
+		err = errOld
+	}
+	return body, reply.Header.Get("Content-Type"), at, err
+}
+
+// ageOf reads how long a cache has kept the answer. Without a cache there is no
+// age; one that cannot be read tells nothing, so the answer is not good.
+func ageOf(header http.Header) (time.Duration, error) {
+	if len(header.Values("Age")) == 0 {
+		return 0, nil
+	}
+	seconds, err := strconv.ParseUint(header.Get("Age"), 10, 31)
+	if err != nil {
+		return 0, errors.New("the answer has a wrong age")
+	}
+	return time.Duration(seconds) * time.Second, nil
 }
 
 // get gives a fresh answer. When it has to be loaded first, get waits for it,
@@ -199,7 +220,7 @@ func (s *Store) get(ctx context.Context, address string, from source) (answer, e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !one.isFresh(time.Now()) {
-		return answer{}, one.err
+		return answer{}, cmp.Or(one.err, errOld)
 	}
 	return *one, nil
 }

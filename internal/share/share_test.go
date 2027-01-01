@@ -21,7 +21,8 @@ const (
 type internet struct {
 	mu    sync.Mutex
 	asked []string
-	wait  time.Duration
+	wait  time.Duration // before the answer begins
+	slow  time.Duration // from then until its end
 	code  int
 	age   string
 	body  string
@@ -39,7 +40,23 @@ func (i *internet) RoundTrip(r *http.Request) (*http.Response, error) {
 	if i.err != nil {
 		return nil, i.err
 	}
-	return &http.Response{StatusCode: i.code, Header: http.Header{"Age": {i.age}, "Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(i.body))}, nil
+	header := http.Header{"Content-Type": {"application/json"}}
+	if i.age != "" {
+		header.Set("Age", i.age)
+	}
+	return &http.Response{StatusCode: i.code, Header: header, Body: io.NopCloser(&slowBody{strings.NewReader(i.body), i.slow})}, nil
+}
+
+// slowBody waits before its first byte.
+type slowBody struct {
+	io.Reader
+	wait time.Duration
+}
+
+func (b *slowBody) Read(to []byte) (int, error) {
+	time.Sleep(b.wait)
+	b.wait = 0
+	return b.Reader.Read(to)
 }
 
 // set changes the answers.
@@ -134,6 +151,58 @@ func TestAge(t *testing.T) {
 		time.Sleep(20 * time.Second)
 		if age := load(t, s, weather, "").Header().Get("Age"); age != "100" || net.count() != 2 {
 			t.Errorf("an answer older than 10 minutes was kept: %q, %d requests", age, net.count())
+		}
+	})
+}
+
+// The time of the transfer counts too: an answer can become too old on its way.
+func TestSlowTransfer(t *testing.T) {
+	const schedule = "svitlopulse.andrewboyko.name/api/v1/summary" // fresh for 2 minutes
+	for name, test := range map[string]struct {
+		age  string
+		slow time.Duration
+		code int
+		want string // the age that the second panel gets
+	}{
+		"too old at the end": {"119", 3 * time.Second, 503, ""},
+		"just too old":       {"117", 3 * time.Second, 503, ""},
+		"still fresh":        {"100", 3 * time.Second, 200, "104"},
+		"without an age":     {"", 3 * time.Second, 200, "4"},
+		"a wrong age":        {"119s", 0, 503, ""},
+		"a negative age":     {"-1", 0, 503, ""},
+	} {
+		try(t, func(t *testing.T, s *Store, net *internet) {
+			net.age, net.slow = test.age, test.slow
+			load(t, s, schedule, "") // the first panel does not wait for the end
+			time.Sleep(4*time.Second - min(test.slow, answerTime))
+			reply := load(t, s, schedule, "")
+			if reply.Code != test.code || reply.Header().Get("Age") != test.want {
+				t.Errorf("%s: HTTP %d, age %q", name, reply.Code, reply.Header().Get("Age"))
+			}
+			time.Sleep(retryAfter + time.Second)
+			net.set(func() { net.age, net.slow = "0", 0 })
+			if reply := load(t, s, schedule, ""); reply.Code != 200 {
+				t.Errorf("%s: HTTP %d after a good answer", name, reply.Code)
+			}
+		})
+	}
+}
+
+// An answer that is fresh for the last moment when it comes is no empty one.
+func TestTooOldWhileWaiting(t *testing.T) {
+	try(t, func(t *testing.T, s *Store, _ *internet) {
+		done := make(chan struct{})
+		one := &answer{address: weather, fresh: time.Minute, busy: done}
+		s.answers[weather] = one
+		go func() {
+			time.Sleep(time.Second / 2)
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			one.body, one.at, one.busy = []byte("old"), time.Now().Add(-time.Minute), nil
+			close(done)
+		}()
+		if reply := load(t, s, weather, ""); reply.Code != 503 {
+			t.Errorf("HTTP %d %q", reply.Code, reply.Body)
 		}
 	})
 }
