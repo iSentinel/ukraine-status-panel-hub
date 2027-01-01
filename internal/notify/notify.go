@@ -17,6 +17,7 @@ import (
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
 
@@ -45,7 +46,7 @@ type Notifier struct {
 	token  string
 	server string // of Telegram
 	boxes  []*box
-	home   state           // what is known about the mains
+	home   string          // what is known about the mains; "" before the first answer
 	urgent map[string]bool // sources: whether they are urgent
 }
 
@@ -129,24 +130,16 @@ func (n *Notifier) Run(ctx context.Context, panels func(time.Time) ([]fleet.Entr
 	all.Wait()
 }
 
-// state is something that may be not known.
-type state string
-
-const (
-	mainsOn  state = "power on"
-	mainsOff state = "power off"
-)
-
 // lookAtMains tells when the mains go or come back. All panels that watch them
 // must say the same: they learn of it some seconds apart.
 func (n *Notifier) lookAtMains(entries []fleet.Entry) {
-	var now state
+	var now string
 	for _, entry := range entries {
 		if entry.State != fleet.Online || entry.Reason != "" {
 			continue
 		}
-		seen := state(entry.Status.Mains)
-		if seen != mainsOn && seen != mainsOff {
+		seen := entry.Status.Mains
+		if seen != panel.MainsOn && seen != panel.MainsOff {
 			continue
 		}
 		if now != "" && now != seen {
@@ -158,7 +151,7 @@ func (n *Notifier) lookAtMains(entries []fleet.Entry) {
 		return
 	}
 	if n.home != "" { // the first answer after a start is no news
-		n.tell(config.AboutMains, map[state]string{mainsOn: n.words.mainsOn, mainsOff: n.words.mainsOff}[now])
+		n.tell(config.AboutMains, map[string]string{panel.MainsOn: n.words.mainsOn, panel.MainsOff: n.words.mainsOff}[now])
 	}
 	n.home = now
 }

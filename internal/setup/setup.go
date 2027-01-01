@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/disk"
 )
 
 // fileName is the file in the data folder.
@@ -138,18 +139,7 @@ func (s *Store) Save(file *config.File, secrets Secrets) error {
 	if err != nil {
 		return err
 	}
-	// Only the Hub may read it: CreateTemp gives the rights 600.
-	next, err := os.CreateTemp(filepath.Dir(s.edited), ".setup-*")
-	if err != nil {
-		return err
-	}
-	_, err = next.Write(raw)
-	err = errors.Join(err, next.Sync(), next.Close())
-	if err == nil {
-		err = os.Rename(next.Name(), s.edited)
-	}
-	if err != nil {
-		os.Remove(next.Name())
+	if err := disk.Replace(s.edited, raw); err != nil {
 		return err
 	}
 	s.saves++

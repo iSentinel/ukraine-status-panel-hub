@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/disk"
 )
 
 const (
@@ -64,31 +66,14 @@ func (s *Store) Save(panel string, settings []byte, now time.Time) error {
 			return nil
 		}
 	}
-	if err := write(s.folderOf(panel), now.UTC().Format(timeFormat), next); err != nil {
-		return err
-	}
-	return s.deleteOld(panel)
-}
-
-// write makes a file that is either whole or not there. Only the user of the
-// Hub may read it: it has the names of the Wi-Fi networks.
-func write(folder, id string, text []byte) error {
+	folder := s.folderOf(panel)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(folder, ".new-*")
-	if err != nil {
+	if err := disk.Replace(filepath.Join(folder, now.UTC().Format(timeFormat)+".json"), next); err != nil {
 		return err
 	}
-	_, err = file.Write(text)
-	err = errors.Join(err, file.Sync(), file.Close())
-	if err == nil {
-		err = os.Rename(file.Name(), filepath.Join(folder, id+".json"))
-	}
-	if err != nil {
-		_ = os.Remove(file.Name())
-	}
-	return err
+	return s.deleteOld(panel)
 }
 
 // List gives the copies of a panel, the newest first.

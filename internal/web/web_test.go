@@ -15,6 +15,7 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/copies"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/stats"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
 
@@ -27,6 +28,16 @@ func (fixed) Snapshot(time.Time) ([]fleet.Entry, []fleet.Event) {
 	return []fleet.Entry{{Name: "Kitchen", State: fleet.Waiting}}, []fleet.Event{}
 }
 
+// calendarOfDays has one day of one panel.
+type calendarOfDays struct{}
+
+func (calendarOfDays) Read(name string, _ time.Time) ([]stats.Day, string) {
+	if name != "Kitchen" {
+		return []stats.Day{}, "2026-12-31"
+	}
+	return []stats.Day{{Date: "2026-12-30", Alert: stats.Total{Count: 2, Seconds: 600, Known: 86400}}}, "2026-12-31"
+}
+
 // ask sends one request; change may edit it first.
 func ask(password, method, path string, change func(*http.Request)) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, path, nil)
@@ -36,7 +47,7 @@ func ask(password, method, path string, change func(*http.Request)) *httptest.Re
 	}
 	recorder := httptest.NewRecorder()
 	board := values.NewBoard([]string{"ups", "limits"}, nil)
-	options := Options{"1.2.3", password, testKey, map[string]bool{"limits": true}, saved{}, desk{}, desk{}, handset{}}
+	options := Options{"1.2.3", password, testKey, map[string]bool{"limits": true}, saved{}, desk{}, desk{}, handset{}, calendarOfDays{}}
 	Handler(fixed{}, board, calendar.NewBoard(nil, time.UTC), past{}, options).ServeHTTP(recorder, request)
 	return recorder
 }
@@ -108,6 +119,17 @@ type past struct{}
 
 func (past) Read(string, int, time.Time) ([]history.Point, int64) {
 	return []history.Point{{Time: 1, Asked: 5}}, 300
+}
+
+func TestStatistics(t *testing.T) {
+	for name, want := range map[string]string{
+		"Kitchen": `{"days":[{"d":"2026-12-30","alert":{"n":2,"s":600,"k":86400},"power":{"n":0,"s":0,"k":0}}],"today":"2026-12-31"}`,
+		"other":   `{"days":[],"today":"2026-12-31"}`,
+	} {
+		if got := strings.TrimSpace(ask("", "GET", "/api/statistics?panel="+name, nil).Body.String()); got != want {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
 }
 
 func TestHistory(t *testing.T) {

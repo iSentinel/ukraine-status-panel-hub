@@ -11,6 +11,7 @@
 <script src="chart.js" defer></script>
 <script src="app.js" defer></script>
 <script src="history.js" defer></script>
+<script src="statistics.js" defer></script>
 <script src="copies.js" defer></script>
 <script src="setup.js" defer></script>
 </head>
@@ -36,6 +37,7 @@
   <a href="#values" data-icon="values" id="valuesLink" hidden><span data-text="valuesTab"></span></a>
   <a href="#calendars" data-icon="calendars" id="calendarsLink" hidden><span data-text="calendarsTab"></span></a>
   <a href="#history" data-icon="history"><span data-text="historyTab"></span></a>
+  <a href="#statistics" data-icon="statistics"><span data-text="statisticsTab"></span></a>
   <a href="#copies" data-icon="copies" id="copiesLink" hidden><span data-text="copiesTab"></span></a>
   <a href="#events" data-icon="events"><span data-text="eventsTab"></span></a>
   <a href="#setup" data-icon="setup"><span data-text="setupTab"></span></a>
@@ -66,6 +68,18 @@
     </div>
     <p id="historyNote" hidden></p>
     <div id="charts" class="cards"></div>
+  </section>
+  <section id="statistics" hidden>
+    <div class="filters">
+      <select id="statisticsPeriod">
+        <option value="days" data-text="byDays"></option>
+        <option value="year" data-text="byMonths"></option>
+      </select>
+      <select id="statisticsPanel"></select>
+    </div>
+    <p data-text="statisticsNote" class="address"></p>
+    <p id="statisticsNote" hidden></p>
+    <div id="sums" class="cards"></div>
   </section>
   <section id="copies" hidden>
     <h2 data-text="copiesTab"></h2>
