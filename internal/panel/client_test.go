@@ -74,6 +74,7 @@ func TestWrongReplies(t *testing.T) {
 		"refused":        {answer(403, ""), ErrRefused},
 		"redirect":       {http.RedirectHandler("/other", 302).ServeHTTP, ErrRefused},
 		"needs password": {answer(401, ""), ErrLogin},
+		"busy":           {answer(503, ""), ErrBusy},
 	} {
 		if _, err := read(t, "", test.handler); !errors.Is(err, test.want) {
 			t.Errorf("%s: got %v, want %v", name, err, test.want)

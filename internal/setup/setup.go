@@ -27,6 +27,8 @@ type Secrets struct {
 	Calendars map[string]string `json:"calendars,omitempty"` // name: its link
 	Proxmox   string            `json:"proxmox,omitempty"`   // user@realm!name=secret
 	Values    string            `json:"values,omitempty"`    // key of the programs that send values
+	Telegram  string            `json:"telegram,omitempty"`  // token of the bot
+	Ntfy      string            `json:"ntfy,omitempty"`      // address of the topic
 }
 
 // Or fills the gaps with other secrets.
@@ -39,7 +41,8 @@ func (s Secrets) Or(other Secrets) Secrets {
 			}
 		}
 	}
-	return Secrets{links, first(s.Proxmox, other.Proxmox), first(s.Values, other.Values)}
+	return Secrets{links, first(s.Proxmox, other.Proxmox), first(s.Values, other.Values),
+		first(s.Telegram, other.Telegram), first(s.Ntfy, other.Ntfy)}
 }
 
 func first(a, b string) string {
@@ -49,7 +52,8 @@ func first(a, b string) string {
 	return b
 }
 
-// For leaves out the links of calendars that are no longer in the file.
+// For leaves out the secrets of calendars and messages that are no longer in
+// the file.
 func (s Secrets) For(file *config.File) Secrets {
 	links := map[string]string{}
 	for name := range file.Calendars {
@@ -58,6 +62,12 @@ func (s Secrets) For(file *config.File) Secrets {
 		}
 	}
 	s.Calendars = links
+	if file.Notify == nil || file.Notify.TelegramChat == "" {
+		s.Telegram = ""
+	}
+	if file.Notify == nil || !file.Notify.Ntfy {
+		s.Ntfy = ""
+	}
 	return s
 }
 

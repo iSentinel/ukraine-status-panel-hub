@@ -58,6 +58,7 @@ type Status struct {
 	Screen      string         `json:"miniScreen"`      // what it shows: time, weather, alert
 	Update      *string        `json:"miniUpdate"`      // newer version, "" when none
 	UpdateError string         `json:"miniUpdateError"` // why the check for it failed
+	Mains       string         `json:"miniSvitlobot"`   // power on, power off, waiting, off
 	Signal      *int           `json:"rssi"`            // Wi-Fi signal, dBm
 	Heap        *int64         `json:"heap"`            // free memory now, bytes
 	LowHeap     *int64         `json:"lowHeap"`         // the lowest since the start
@@ -121,6 +122,8 @@ func (c *Client) get(ctx context.Context, target config.Panel, path string) ([]b
 	case http.StatusOK:
 	case http.StatusUnauthorized:
 		return nil, ErrLogin
+	case http.StatusServiceUnavailable:
+		return nil, ErrBusy
 	default:
 		return nil, fmt.Errorf("%w: HTTP %d", ErrRefused, reply.StatusCode)
 	}

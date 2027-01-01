@@ -16,6 +16,9 @@ services:
       # Only for sources of values and calendars: docs/VALUES.md, docs/CALENDARS.md.
       PROXMOX_TOKEN: ${PROXMOX_TOKEN:-}
       USP_HUB_VALUES_KEY: ${USP_HUB_VALUES_KEY:-}
+      # Messages to the phone: docs/NOTIFICATIONS.md.
+      USP_HUB_TELEGRAM_TOKEN: ${USP_HUB_TELEGRAM_TOKEN:-}
+      USP_HUB_NTFY: ${USP_HUB_NTFY:-}
       # One line for every calendar, with its name at the end.
       # USP_HUB_CALENDAR_FAMILY: ${USP_HUB_CALENDAR_FAMILY}
     read_only: true

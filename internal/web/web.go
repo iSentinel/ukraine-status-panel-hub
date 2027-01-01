@@ -74,6 +74,7 @@ type Options struct {
 	Copies   Copies          // nil: the Hub keeps no copies of the settings
 	Editor   Editor          // nil: the page cannot change the setup
 	Finder   Finder          // together with Editor
+	Phone    Phone           // together with Editor
 }
 
 // answer is the reply of /api/panels.
@@ -109,6 +110,7 @@ func Handler(source Fleet, board Board, calendars Calendars, past History, optio
 	}
 	if options.Editor != nil {
 		addSetup(mux, options.Editor, options.Finder)
+		addPhone(mux, options.Phone)
 	}
 	all := http.NewServeMux()
 	all.Handle("/", guard(mux, options.Password))

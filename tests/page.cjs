@@ -91,6 +91,8 @@ function serve(route, hub) {
   if (name === '/api/history') return hub.alive ? route.fulfill({ json: graphs(url.searchParams) }) : route.abort();
   if (name === '/api/settings') return hub.alive ? route.fulfill({ json: savedCopies(url.searchParams.get('panel')) }) : route.abort();
   if (name === '/api/setup') return serveSetup(route, hub);
+  if (name === '/api/phone/chats') return route.fulfill({ json: hub.chats });
+  if (name === '/api/phone/test') return route.fulfill({ status: 422, body: 'chat not found' });
   if (name === '/api/find') return route.fulfill({ json: [{ host: '192.168.1.60', name: 'Kitchen' }, { host: '192.168.1.61', name: 'usp-pro' }] });
   if (name === '/api/panels') return hub.alive ? route.fulfill({ json: { ...reply, panels: hub.panels } }) : route.abort();
   const file = path.join(STATIC, name === '/' ? 'index.html' : name);
@@ -190,7 +192,8 @@ async function checkSetup(page, hub) {
   await save();
   await page.clock.runFor(1500);
   await page.locator('#setupNote', { hasText: 'Saved' }).waitFor();
-  const plain = { ...setup.file, show: { Kitchen: ['limits'], [EVIL]: [], New: [] } };
+  const plain = { ...setup.file, show: { Kitchen: ['limits'], [EVIL]: [], New: [] },
+    notify: { ntfy: false, about: ['offline', 'restart', 'urgent', 'mains'] } };
   assert.deepEqual(hub.saved, { file: plain, secrets: { calendars: { home: '' }, proxmox: '', values: '' }, revision: 'r1' });
 
   await page.click('#setupPanels .filters button:first-child');
@@ -225,7 +228,38 @@ async function checkSetup(page, hub) {
   assert.deepEqual(hub.saved.file.sources.pve, { type: 'proxmox', url: 'https://192.168.1.5:8006' });
   assert.deepEqual([hub.saved.file.show.New, hub.saved.secrets.proxmox], [['pve'], 'a@pve!b=c']);
   assert.equal(await panels.count(), 3, 'the form shows what the Hub has now');
+  await checkPhone(page, hub, save);
   await page.click('nav a[href="#state"]');
+}
+
+/** Messages to the phone: the bot, the chat that is found and what to write about. */
+async function checkPhone(page, hub, save) {
+  const part = page.locator('#setupOther section').first();
+  const note = (text) => page.locator('#setupNote', { hasText: text }).waitFor();
+  assert.ok(await part.getByRole('button', { name: 'Send a test' }).isDisabled(), 'nothing to test yet');
+  await part.getByRole('button', { name: 'Add Telegram' }).click();
+  await part.getByLabel('Token of the bot').fill('123456:ABC-DEF_1234');
+  await part.getByRole('button', { name: 'Find my chat' }).click();
+  await note('Several chats have written');
+  const chat = part.getByLabel('Number of the chat');
+  assert.equal(await chat.inputValue(), '', 'the page does not choose by itself');
+  assert.deepEqual(await part.getByRole('button', { name: /\([0-9]+\)$/ }).allTextContents(), [`${EVIL} (77)`, 'Other (5)'], 'who wrote last comes first');
+  await part.getByRole('button', { name: 'Other (5)' }).click();
+  await note('Chat found: Other');
+  assert.equal(await chat.inputValue(), '5');
+  assert.equal(await part.getByRole('button', { name: /\([0-9]+\)$/ }).count(), 0);
+  hub.chats = hub.chats.slice(1);
+  await part.getByRole('button', { name: 'Find my chat' }).click();
+  await note(`Chat found: ${EVIL}`);
+  await part.getByRole('checkbox', { name: 'started again' }).uncheck();
+  setup.known.telegram = true;
+  await save();
+  await page.clock.runFor(1500);
+  await note('Saved');
+  assert.deepEqual(hub.saved.file.notify, { telegramChat: '77', ntfy: false, about: ['offline', 'urgent', 'mains'] });
+  assert.equal(hub.saved.secrets.telegram, '123456:ABC-DEF_1234');
+  await part.getByRole('button', { name: 'Send a test' }).click();
+  await note('chat not found');
 }
 
 /** The chosen language stays, a phone has no sideways scroll, names never run as code. */
@@ -317,7 +351,7 @@ async function main() {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    const hub = { alive: true, panels: reply.panels };
+    const hub = { alive: true, panels: reply.panels, chats: [{ id: '5', name: 'Other' }, { id: '77', name: EVIL }] };
     page.on('pageerror', (error) => { throw error; });
     await page.clock.install({ time: new Date(now) });
     await page.route('**/*', (route) => serve(route, hub));
