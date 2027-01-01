@@ -285,7 +285,7 @@ function draw() {
   byId('sources').replaceChildren(...data.sources.map(sourceCard));
   const lines = data.events.toReversed().map(eventLine);
   byId('lines').replaceChildren(...(lines.length ? lines : [element('li', '', texts.noEvents)]));
-  nameHistoryPanels(data.panels.map((panel) => panel.name));
+  for (const list of [byId('historyPanel'), byId('statisticsPanel')]) namePanels(list, data.panels.map((panel) => panel.name));
   byId('version').textContent = `USP Hub ${data.version}`;
   document.dispatchEvent(new Event('data'));
 }

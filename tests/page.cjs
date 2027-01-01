@@ -49,6 +49,12 @@ function graphs(query) {
   return { step: Number(query.get('days')) * 300, points: query.get('panel') === EVIL ? [] : points };
 }
 
+/** Made-up days: two in December, one in November. */
+function statistics(panel) {
+  const day = (d, n, s, k) => ({ d, alert: { n, s, k }, power: { n: 0, s: 0, k: 0 } });
+  return { today: '2026-12-31', days: panel === 'Kitchen' ? [day('2026-11-02', 3, 7200, 86400), day('2026-12-30', 2, 5400, 86400), day('2026-12-31', 0, 0, 3600)] : [] };
+}
+
 /** Made-up copies: three of the first panel, one of the panel with the odd name. */
 const savedCopies = (panel) => ['20261231T100000Z', '20261230T100000Z', '20261201T100000Z']
   .slice(0, { Kitchen: 3, [EVIL]: 1 }[panel] || 0).map((id) => ({ id, time: `2026-12-${id.slice(6, 8)}T10:00:00Z` }));
@@ -91,6 +97,7 @@ function serve(route, hub) {
   if (name === '/api/history') return hub.alive ? route.fulfill({ json: graphs(url.searchParams) }) : route.abort();
   if (name === '/api/settings') return hub.alive ? route.fulfill({ json: savedCopies(url.searchParams.get('panel')) }) : route.abort();
   if (name === '/api/setup') return serveSetup(route, hub);
+  if (name === '/api/statistics') return route.fulfill({ json: statistics(url.searchParams.get('panel')) });
   if (name === '/api/phone/chats') return route.fulfill({ json: hub.chats });
   if (name === '/api/phone/test') return route.fulfill({ status: 422, body: 'chat not found' });
   if (name === '/api/find') return route.fulfill({ json: [{ host: '192.168.1.60', name: 'Kitchen' }, { host: '192.168.1.61', name: 'usp-pro' }] });
@@ -161,6 +168,28 @@ async function checkHistory(page) {
   await page.selectOption('#historyPanel', EVIL);
   await page.locator('#historyNote', { hasText: 'No history yet' }).waitFor();
   assert.equal(await cards.count(), 0);
+  await page.click('nav a[href="#state"]');
+}
+
+/** The days and the months of alerts; nothing is made up for the power. */
+async function checkStatistics(page) {
+  await page.click('nav a[href="#statistics"]');
+  const cards = page.locator('#sums .card');
+  await cards.nth(1).waitFor();
+  const head = () => cards.first().locator('.address').innerText();
+  assert.equal(await head(), 'Times: 2 · Together: 1 h 30 min · On average: 45 min · Known for: 1 d 1 h');
+  assert.equal(await cards.nth(1).locator('.address').innerText(), 'no data');
+  await cards.first().locator('summary').click();
+  const cells = cards.first().locator('td:last-child');
+  await cells.first().waitFor();
+  assert.deepEqual((await cells.allInnerTexts()).slice(0, 3), ['0 min, Times: 0', '1 h 30 min, Times: 2', '–']);
+  assert.equal(await cells.count(), 30);
+  await page.selectOption('#statisticsPeriod', 'year');
+  assert.ok((await head()).startsWith('Times: 5 · Together: 3 h 30 min'), await head());
+  assert.equal(await cards.first().locator('.bar').count(), 2);
+  await page.selectOption('#statisticsPanel', EVIL);
+  await page.locator('#statisticsNote', { hasText: 'No statistics yet' }).waitFor();
+  await page.selectOption('#statisticsPanel', 'Kitchen');
   await page.click('nav a[href="#state"]');
 }
 
@@ -269,7 +298,7 @@ async function checkRest(page) {
   await page.waitForSelector('.card');
   assert.equal(await page.innerText('#summary'), 'На связи 2 из 4');
   await page.setViewportSize({ width: 320, height: 700 });
-  for (const part of ['values', 'calendars', 'history', 'copies', 'events', 'setup', 'state']) {
+  for (const part of ['values', 'calendars', 'history', 'statistics', 'copies', 'events', 'setup', 'state']) {
     await page.click(`nav a[href="#${part}"]`);
     await page.locator(`#${part}`).waitFor({ state: 'visible' });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `sideways scroll: ${part}`);
@@ -359,6 +388,7 @@ async function main() {
     await page.waitForSelector('.card');
     await checkEnglish(page);
     await checkHistory(page);
+    await checkStatistics(page);
     await checkCopies(page);
     await checkSetup(page, hub);
     await checkRest(page);

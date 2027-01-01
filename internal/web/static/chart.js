@@ -22,6 +22,15 @@ function scale(options, width) {
   };
 }
 
+/** Times with equal space between them, for the texts under a line. */
+const spread = ({ from, to }, count) => Array.from({ length: count }, (_, i) => from + (to - from) * (i + 0.5) / count);
+
+/** The times of every second, third or later bar, the last bar included. */
+function underBars(points, count) {
+  const each = Math.ceil(points.length / count);
+  return points.filter((_, index) => (points.length - 1 - index) % each === 0).map((point) => point.time);
+}
+
 /** The lines and numbers behind the values. */
 function grid(options, at, width) {
   const parts = [];
@@ -31,8 +40,7 @@ function grid(options, at, width) {
       shape('text', { x: EDGE.left - 6, y: y + 4, 'text-anchor': 'end' }, options.short(value)));
   }
   const count = Math.max(2, Math.min(6, Math.floor(width / 110)));
-  for (let i = 0; i < count; i++) {
-    const time = options.from + (options.to - options.from) * (i + 0.5) / count;
+  for (const time of options.isCalendar ? underBars(options.points, count) : spread(options, count)) {
     parts.push(shape('text', { x: at.x(time), y: HEIGHT - 6, 'text-anchor': 'middle' }, options.timeMark(time)));
   }
   return parts;
@@ -70,13 +78,14 @@ function addPointer(plot, drawing, options, at, width) {
   let chosen = known.length - 1;
   const show = (index) => {
     chosen = Math.max(0, Math.min(known.length - 1, index));
-    const { time, value } = known[chosen];
+    const point = known[chosen];
+    const { time, value } = point;
     const x = at.x(time);
     cross.setAttribute('x1', x);
     cross.setAttribute('x2', x);
     dot.setAttribute('cx', x);
     dot.setAttribute('cy', at.y(value));
-    tip.replaceChildren(element('strong', '', options.full(value)), options.timeText(time));
+    tip.replaceChildren(element('strong', '', options.full(value, point)), options.timeText(time));
     if (!tip.isConnected) {
       drawing.append(cross, dot);
       plot.append(tip);
@@ -105,8 +114,9 @@ function addPointer(plot, drawing, options, at, width) {
  *
  * options: points [{time, value}] with null for "not known", step (seconds
  * between two points), from and to (times), low and high (values), marks
- * (values with a line), isBars, title, and the texts short(value), full(value),
- * timeMark(time) and timeText(time).
+ * (values with a line), isBars, isCalendar (a text stands under its bar),
+ * title, and the texts short(value), full(value, point), timeMark(time) and
+ * timeText(time).
  */
 function drawChart(plot, options) {
   const width = Math.max(200, plot.clientWidth);

@@ -27,6 +27,7 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/copies"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/stats"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
 
@@ -59,6 +60,11 @@ type History interface {
 	Read(panel string, days int, now time.Time) ([]history.Point, int64)
 }
 
+// Statistics is the source of the days. stats.Store is the real one.
+type Statistics interface {
+	Read(panel string, now time.Time) ([]stats.Day, string)
+}
+
 // Copies is the source of the saved settings. copies.Store is the real one.
 type Copies interface {
 	List(panel string) ([]copies.Copy, error)
@@ -75,6 +81,8 @@ type Options struct {
 	Editor   Editor          // nil: the page cannot change the setup
 	Finder   Finder          // together with Editor
 	Phone    Phone           // together with Editor
+
+	Statistics Statistics
 }
 
 // answer is the reply of /api/panels.
@@ -104,6 +112,7 @@ func Handler(source Fleet, board Board, calendars Calendars, past History, optio
 		send(w, answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now), options.Copies != nil, options.Editor != nil})
 	})
 	mux.HandleFunc("GET /api/history", graphs(past))
+	mux.HandleFunc("GET /api/statistics", days(options.Statistics))
 	if options.Copies != nil {
 		mux.HandleFunc("GET /api/settings", listCopies(options.Copies))
 		mux.HandleFunc("GET /api/settings/{id}", giveCopy(options.Copies))
@@ -123,6 +132,14 @@ func send(w http.ResponseWriter, reply any) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(reply); err != nil {
 		slog.Debug("the reply was not sent", "error", err)
+	}
+}
+
+// days answers /api/statistics?panel=NAME with every day that is kept.
+func days(all Statistics) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		days, today := all.Read(r.FormValue("panel"), time.Now())
+		send(w, map[string]any{"today": today, "days": days})
 	}
 }
 

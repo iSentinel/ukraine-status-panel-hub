@@ -23,7 +23,6 @@ import (
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/find"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
-	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/web"
 )
@@ -135,13 +134,13 @@ func runOnce(ctx context.Context, o options, restart func()) error {
 	if err != nil {
 		return err
 	}
-	past, err := history.Open(o.data, time.Now())
+	past, err := ready.listen(o.data)
 	if err != nil {
-		return fmt.Errorf("the folder for the history: %w", err)
+		return err
 	}
 	defer past.Close()
 	ctx, stop := context.WithCancel(ctx)
-	settings := web.Options{Version: version, Password: o.hubPassword, Key: ready.key, Senders: ready.senders}
+	settings := web.Options{Version: version, Password: o.hubPassword, Key: ready.key, Senders: ready.senders, Statistics: past.stats}
 	var toCopies fleet.Copies // stays nil when no copies are wanted
 	if ready.copies != nil {
 		toCopies, settings.Copies = ready.copies, ready.copies
@@ -151,7 +150,7 @@ func runOnce(ctx context.Context, o options, restart func()) error {
 		settings.Editor, settings.Finder, settings.Phone = edit, find.New(client), ready.phone
 	}
 	board, calendars := ready.start(ctx)
-	all := fleet.New(ready.file.Panels, client, board, calendars, telling{past, ready.phone}, toCopies)
+	all := fleet.New(ready.file.Panels, client, board, calendars, past, toCopies)
 	all.Join(ready.file.Groups)
 	var loops sync.WaitGroup
 	loops.Go(func() { all.Run(ctx) })

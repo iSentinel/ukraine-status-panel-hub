@@ -15,8 +15,10 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/notify"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/setup"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/source"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/stats"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
 
@@ -82,16 +84,47 @@ func newPhone(file *config.File, secrets setup.Secrets, zone *time.Location) (*n
 	return notify.New(wanted, file.Language, zone, notify.Secrets{Token: secrets.Telegram, Address: secrets.Ntfy})
 }
 
-// telling is the history that also tells the phone about every event.
-type telling struct {
+// listeners get everything that the Hub learns of the panels.
+type listeners struct {
 	*history.Store
+	stats *stats.Store
 	phone *notify.Notifier
 }
 
-// Event passes an event to both.
-func (t telling) Event(event fleet.Event) {
-	t.Store.Event(event)
-	t.phone.Event(event)
+// Poll passes on an answer of a panel.
+func (l listeners) Poll(name string, status *panel.Status, now time.Time) {
+	l.Store.Poll(name, status, now)
+	l.stats.Poll(name, status, now)
+}
+
+// Event passes on what happened to a panel.
+func (l listeners) Event(event fleet.Event) {
+	l.Store.Event(event)
+	l.phone.Event(event)
+}
+
+// Close writes what is not on the disk yet.
+func (l listeners) Close() {
+	l.Store.Close()
+	l.stats.Close()
+}
+
+// listen opens the history and the statistics in the data folder; without one
+// they stay in memory.
+func (p *parts) listen(data string) (listeners, error) {
+	past, err := history.Open(data, time.Now())
+	if err != nil {
+		return listeners{}, fmt.Errorf("the folder for the history: %w", err)
+	}
+	folder := ""
+	if data != "" {
+		folder = filepath.Join(data, "statistics")
+	}
+	counted, err := stats.Open(folder, p.zone, time.Now())
+	if err != nil {
+		return listeners{}, fmt.Errorf("the folder for the statistics: %w", err)
+	}
+	return listeners{past, counted, p.phone}, nil
 }
 
 // start begins to read the sources and the calendars until ctx ends.

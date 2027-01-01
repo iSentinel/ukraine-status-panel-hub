@@ -66,6 +66,12 @@ type Status struct {
 	Pauses      map[string]int `json:"miniPauses"`      // sources that do not answer now
 }
 
+// What a panel says about the mains when it watches them.
+const (
+	MainsOn  = "power on"
+	MainsOff = "power off"
+)
+
 // Client reads panels. One client serves all of them.
 type Client struct {
 	http     *http.Client

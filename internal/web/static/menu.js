@@ -11,6 +11,7 @@ const ICONS = {
   values: 'M4 19V9M10 19V5M16 19v-7M22 19H2',
   calendars: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   history: 'M4 4v16h17M7 15l4-5 3 3 6-7',
+  statistics: 'M3 20h18M6 20v-6M11 20V9M16 20V5',
   copies: 'M8 8h12v12H8zM4 16V4h12',
   setup: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
   events: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2',
