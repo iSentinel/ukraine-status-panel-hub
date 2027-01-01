@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -124,12 +125,20 @@ func (s *Source) checkHomeAssistant() error {
 	if len(s.Entities) == 0 || len(s.Entities) > maxEntities {
 		return fmt.Errorf(`"entities" must have 1 to %d entities`, maxEntities)
 	}
-	for _, entity := range s.Entities {
+	for i, entity := range s.Entities {
 		if !entityID.MatchString(entity.ID) {
 			return fmt.Errorf("the entity %q must look like sensor.temperature", entity.ID)
 		}
+		if (&Source{Entities: s.Entities[:i]}).hasEntity(entity.ID) {
+			return fmt.Errorf("the entity %q is there twice", entity.ID)
+		}
 	}
 	return s.checkTitle()
+}
+
+// hasEntity says whether the source shows this entity.
+func (s *Source) hasEntity(id string) bool {
+	return slices.ContainsFunc(s.Entities, func(one Entity) bool { return one.ID == id })
 }
 
 // isAtHome says whether an address belongs to the home network: a token may go

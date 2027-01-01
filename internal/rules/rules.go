@@ -5,7 +5,7 @@ package rules
 import (
 	"context"
 	"fmt"
-	"slices"
+	"log/slog"
 	"time"
 
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
@@ -29,6 +29,8 @@ type Engine struct {
 type state struct {
 	isTold bool // that the value fits; false again when it does not
 	told   time.Time
+
+	isWarned bool // the log has the hint that two values have the name
 }
 
 // New makes an engine; panels and phone take the messages and must not wait.
@@ -55,9 +57,12 @@ func (e *Engine) Run(ctx context.Context, sources func(time.Time) []values.Sourc
 // check compares all rules with the values of now.
 func (e *Engine) check(sources []values.Source, now time.Time) {
 	for i, rule := range e.rules {
-		title, item, isThere := find(sources, rule)
-		if !isThere {
-			continue // old values, or none: nothing is known, so nothing changes
+		title, item, count := find(sources, rule)
+		if count > 1 {
+			e.warn(i)
+		}
+		if count != 1 {
+			continue // old values, none, or two with one name: nothing is known, so nothing changes
 		}
 		fits, isKnown := rule.Fits(item.Value)
 		if !isKnown {
@@ -85,18 +90,30 @@ func (e *Engine) check(sources []values.Source, now time.Time) {
 	}
 }
 
-// find gives the value that a rule is about, when it is fresh.
-func find(sources []values.Source, rule config.Rule) (title string, item values.Item, isThere bool) {
+// warn writes once to the log that a rule cannot know which value it is about.
+func (e *Engine) warn(i int) {
+	if !e.states[i].isWarned {
+		e.states[i].isWarned = true
+		slog.Warn("a rule does nothing: two values have the same name", "source", e.rules[i].Source, "item", e.rules[i].Item)
+	}
+}
+
+// find gives the value that a rule is about, when it is fresh, and how many
+// values have this name.
+func find(sources []values.Source, rule config.Rule) (title string, item values.Item, count int) {
 	for _, source := range sources {
 		if source.Name != rule.Source || source.Screen == nil || !source.Fresh {
 			continue
 		}
-		at := slices.IndexFunc(source.Screen.Items, func(one values.Item) bool { return one.Name == rule.Item })
-		if at >= 0 {
-			return source.Screen.Title, source.Screen.Items[at], true
+		title = source.Screen.Title
+		for _, one := range source.Screen.Items {
+			if one.Key() == rule.Item {
+				item = one
+				count++
+			}
 		}
 	}
-	return "", values.Item{}, false
+	return title, item, count
 }
 
 // words writes a value with its name and unit.

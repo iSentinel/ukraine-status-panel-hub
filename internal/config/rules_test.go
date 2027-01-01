@@ -22,6 +22,17 @@ func TestRules(t *testing.T) {
 	}
 }
 
+// TestRuleNamesTheEntity: two entities can have the same name on the screen.
+func TestRuleNamesTheEntity(t *testing.T) {
+	for item, isGood := range map[string]bool{"sensor.room": true, "Room": false, "sensor.other": false} {
+		text := `{"panels":[{"name":"a","host":"1.2.3.4"}],"sources":{"home":{"type":"homeassistant","url":"http://192.168.1.5:8123",
+			"entities":[{"id":"sensor.room","name":"Room"}]}},"rules":[{"source":"home","item":"` + item + `","below":5,"panels":["a"]}]}`
+		if _, err := Parse([]byte(text)); (err == nil) != isGood {
+			t.Errorf("%s: %v", item, err)
+		}
+	}
+}
+
 func TestPhoneNeedsNotify(t *testing.T) {
 	const text = `{"panels":[{"name":"a","host":"1.2.3.4"}],"sources":{"ups":{"type":"values"}},"notify":{},
 		"rules":[{"source":"ups","item":"Charge","below":30,"phone":true}]}`

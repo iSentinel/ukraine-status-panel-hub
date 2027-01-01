@@ -60,6 +60,7 @@ func (h homeAssistant) Read(ctx context.Context) (values.Screen, error) {
 		if err != nil {
 			last = fmt.Errorf("%s: %w", entity.ID, err)
 			missing++
+			state = entityState{} // a part of it may have been read
 		}
 		screen.Items = append(screen.Items, state.item(entity))
 	}
@@ -98,7 +99,7 @@ func (s entityState) item(entity config.Entity) values.Item {
 	if name == "" {
 		name = entity.ID
 	}
-	item := values.Item{Name: cut(name, maxItemName), Unit: cut(s.Attributes.Unit, maxItemUnit)}
+	item := values.Item{ID: entity.ID, Name: cut(name, maxItemName), Unit: cut(s.Attributes.Unit, maxItemUnit)}
 	switch number, err := strconv.ParseFloat(s.State, 64); {
 	case s.State == "" || s.State == "unknown" || s.State == "unavailable":
 	case err != nil:

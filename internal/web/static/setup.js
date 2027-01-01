@@ -245,11 +245,23 @@ function sourcesPart() {
     button(words.addSource, () => draft.sources.push({ name: '', type: 'nut', isNew: true, shownOn: new Set() })));
 }
 
-/** The names of the values that a source shows now, and the one of the rule. */
+/** The values of a source to choose from: [name for the rule, words]. The value of the rule is always there. */
 function itemChoices(rule) {
-  const screen = data.sources.find((source) => source.name === rule.source?.name)?.screen;
-  const names = new Set([...(screen?.items || []).map((item) => item.name), rule.item].filter(Boolean));
-  return [...names].map((name) => [name, name]);
+  const choices = rule.source?.type === 'homeassistant' ? entityChoices(rule.source) : nameChoices(rule.source);
+  if (rule.item && !choices.some(([name]) => name === rule.item)) choices.push([rule.item, rule.item]);
+  return choices;
+}
+
+/** Entities go by their id: two can have the same caption. */
+function entityChoices({ entities = [] }) {
+  return entities.filter(({ id }) => id).map(({ id, name }) => [id, name ? `${name} (${id})` : id]);
+}
+
+/** Other values go by the name on the screen. One that is there twice does not say which value is meant. */
+function nameChoices(source) {
+  const screen = data.sources.find(({ name }) => name === source?.name)?.screen;
+  const names = (screen?.items || []).map((item) => item.name);
+  return names.filter((name) => names.indexOf(name) === names.lastIndexOf(name)).map((name) => [name, name]);
 }
 
 /** A name for the values to choose from, or a field to type it before the source has any. */

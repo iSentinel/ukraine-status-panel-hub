@@ -14,14 +14,14 @@ source, the value and the condition, and where the message goes. Or write it int
 ```json
 "rules": [
   {"source": "ups", "item": "Charge", "below": 30, "text": "The UPS is almost empty", "panels": ["Kitchen", "Hall"]},
-  {"source": "home", "item": "Freezer", "above": -10, "phone": true},
-  {"source": "home", "item": "Boiler", "is": "on", "panels": ["Kitchen"]}
+  {"source": "home", "item": "sensor.freezer", "above": -10, "phone": true},
+  {"source": "home", "item": "switch.boiler", "is": "on", "panels": ["Kitchen"]}
 ]
 ```
 
 | Field | Meaning |
 |---|---|
-| `source`, `item` | the source and the name of the value, as it stands on the screen of the panel |
+| `source`, `item` | the source and the name of the value, as it stands on the screen of the panel. For Home Assistant `item` is the entity, such as `sensor.freezer`, because two entities can have the same name |
 | `below`, `above`, `is` | one of them: smaller than, larger than, or equal to a word |
 | `text` | the message, at most 96 bytes, which is 48 Cyrillic letters. Without it the message has the title, the name and the value |
 | `panels` | the names of the panels that show it |
@@ -38,7 +38,8 @@ At most 16 rules.
   minute. A panel gets its message with its next answer, within another minute.
 - **Alerts come first.** During an alert a panel gets no message. It waits for
   ten minutes, then the Hub drops it.
-- A value that is missing or too old changes nothing.
+- A value that is missing or too old changes nothing. When two values of your own
+  program have the same name, a rule about it does nothing and the log says so.
 - The Hub begins anew after every change of the setup: a rule that fits then
   tells it once more.
 - A message stays on the panel for 20 seconds. Several messages come one a

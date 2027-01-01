@@ -56,6 +56,36 @@ func TestRule(t *testing.T) {
 	}
 }
 
+// TestSameNames: a long name is cut, so two values can look the same. A rule
+// never takes the wrong one.
+func TestSameNames(t *testing.T) {
+	limit := 5.0
+	const name = "Температура: "
+	bedroom := values.Item{ID: "sensor.bedroom", Name: name, Value: 25.0}
+	kitchen := values.Item{ID: "sensor.kitchen", Name: name, Value: 2.0}
+	failed := values.Item{ID: "sensor.kitchen", Name: "sensor.kitchen"}
+	for what, test := range map[string]struct {
+		item  string
+		items []values.Item
+		want  int
+	}{
+		"the second one":              {"sensor.kitchen", []values.Item{bedroom, kitchen}, 1},
+		"the first one":               {"sensor.kitchen", []values.Item{kitchen, bedroom}, 1},
+		"the other one is warm":       {"sensor.bedroom", []values.Item{kitchen, bedroom}, 0},
+		"it failed, the other is low": {"sensor.kitchen", []values.Item{{ID: "sensor.bedroom", Name: name, Value: 2.0}, failed}, 0},
+		"twice without an id":         {name, []values.Item{{Name: name, Value: 25.0}, {Name: name, Value: 2.0}}, 0},
+		"twice, the low one first":    {name, []values.Item{{Name: name, Value: 2.0}, {Name: name, Value: 25.0}}, 0},
+		"once without an id":          {name, []values.Item{{Name: name, Value: 2.0}}, 1},
+	} {
+		count := 0
+		e := New([]config.Rule{{Source: "home", Item: test.item, Below: &limit, Phone: true}}, nil, func(string) { count++ })
+		e.check([]values.Source{{Name: "home", Fresh: true, Screen: &values.Screen{Title: "Home", Items: test.items}}}, time.Now())
+		if count != test.want {
+			t.Errorf("%s: %d messages", what, count)
+		}
+	}
+}
+
 func TestRunLooksAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		limit, count := 30.0, 0

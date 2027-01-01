@@ -18,7 +18,7 @@ const (
 // Exactly one of Below, Above and Is is set.
 type Rule struct {
 	Source string   `json:"source"`
-	Item   string   `json:"item"` // the name of the value on the screen
+	Item   string   `json:"item"` // the name of the value on the screen; homeassistant: the entity
 	Below  *float64 `json:"below,omitempty"`
 	Above  *float64 `json:"above,omitempty"`
 	Is     string   `json:"is,omitempty"`     // for a value in words
@@ -41,7 +41,8 @@ func checkRules(file *File) error {
 }
 
 func (r Rule) check(file *File) error {
-	if _, isThere := file.Sources[r.Source]; !isThere {
+	source, isThere := file.Sources[r.Source]
+	if !isThere {
 		return fmt.Errorf("there is no source %q", r.Source)
 	}
 	conditions := 0
@@ -53,6 +54,8 @@ func (r Rule) check(file *File) error {
 	switch {
 	case strings.TrimSpace(r.Item) == "":
 		return errors.New(`"item" must be the name of a value`)
+	case source.Type == TypeHomeAssistant && !source.hasEntity(r.Item):
+		return fmt.Errorf(`"item" must be an entity of the source %q, such as sensor.temperature`, r.Source)
 	case conditions != 1:
 		return errors.New(`set one of "below", "above" and "is"`)
 	case len(r.Text) > maxNoteBytes:

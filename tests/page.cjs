@@ -27,7 +27,7 @@ const reply = {
   ],
   sources: [
     { name: 'limits', seen: now, fresh: true, error: '', screen: { title: EVIL, status: 'On battery', items: [
-      { name: 'Claude', v: 42.5, u: '%', d: 0, st: 'warn' }, { name: 'Codex', v: null, u: '%' }, { name: 'Left', v: '1:42', u: 'h', st: 'ok' }] } },
+      { name: 'Claude', v: 42.5, u: '%', d: 0, st: 'warn' }, { name: 'Codex', v: null, u: '%' }, { name: 'Left', v: '1:42', u: 'h', st: 'ok' }, { name: 'Twice', v: 1 }, { name: 'Twice', v: 2 }] } },
     { name: 'pve', seen: null, fresh: false, error: 'no route', screen: null },
   ],
   copies: true,
@@ -319,14 +319,18 @@ async function checkRules(page, hub, save) {
   await source.getByLabel('Entity').fill('sensor.room');
   await source.getByRole('button', { name: 'Add an entity' }).click();
   await source.getByLabel('Entity').nth(1).fill('switch.boiler');
-  await source.getByLabel('Caption').nth(1).fill('Boiler');
+  for (const index of [0, 1]) await source.getByLabel('Caption').nth(index).fill('Boiler'); // the same twice
 
   await page.getByRole('button', { name: 'Add a rule' }).click();
+  const names = items.last().getByRole('combobox', { name: 'Value' }).locator('option');
+  assert.ok(!(await names.allTextContents()).includes('Twice'), 'a name that is there twice says nothing');
   await items.last().getByRole('combobox', { name: 'Value' }).selectOption('Claude');
   await items.last().getByRole('spinbutton', { name: 'Limit' }).fill('12.5');
   await page.getByRole('button', { name: 'Add a rule' }).click();
   await items.last().getByRole('combobox', { name: 'Source' }).selectOption('ha');
-  await items.last().getByRole('textbox', { name: 'Value' }).fill('Boiler');
+  const value = items.last().getByRole('combobox', { name: 'Value' });
+  assert.deepEqual(await value.locator('option').allTextContents(), ['Boiler (sensor.room)', 'Boiler (switch.boiler)']);
+  await value.selectOption('Boiler (switch.boiler)');
   await items.last().getByLabel('Condition').selectOption('is (a word)');
   await items.last().getByRole('textbox', { name: 'Limit' }).fill('on');
   await items.last().getByLabel('Text of the message').fill('The boiler runs');
@@ -335,12 +339,12 @@ async function checkRules(page, hub, save) {
   await save();
   await page.clock.runFor(1500);
   await page.locator('#setupNote', { hasText: 'Saved' }).waitFor();
-  assert.deepEqual(hub.saved.file.sources.ha, { type: 'homeassistant', url: 'http://192.168.1.5:8123', entities: [{ id: 'sensor.room', name: '' }, { id: 'switch.boiler', name: 'Boiler' }] });
+  assert.deepEqual(hub.saved.file.sources.ha, { type: 'homeassistant', url: 'http://192.168.1.5:8123', entities: [{ id: 'sensor.room', name: 'Boiler' }, { id: 'switch.boiler', name: 'Boiler' }] });
   assert.equal(hub.saved.secrets.homeAssistant, 'a-token');
   const everywhere = setup.file.panels.map((panel) => panel.name);
   assert.deepEqual(hub.saved.file.rules, [
     { source: 'limits', item: 'Claude', below: 12.5, text: '', panels: everywhere, phone: false },
-    { source: 'ha', item: 'Boiler', is: 'on', text: 'The boiler runs', panels: everywhere.slice(1), phone: true },
+    { source: 'ha', item: 'switch.boiler', is: 'on', text: 'The boiler runs', panels: everywhere.slice(1), phone: true },
   ]);
 }
 
