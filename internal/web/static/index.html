@@ -12,6 +12,7 @@
 <script src="app.js" defer></script>
 <script src="history.js" defer></script>
 <script src="statistics.js" defer></script>
+<script src="screen.js" defer></script>
 <script src="copies.js" defer></script>
 <script src="setup.js" defer></script>
 </head>
@@ -34,6 +35,7 @@
 </header>
 <nav>
   <a href="#state" data-icon="state"><span data-text="stateTab"></span></a>
+  <a href="#screen" data-icon="screen"><span data-text="screenTab"></span></a>
   <a href="#values" data-icon="values" id="valuesLink" hidden><span data-text="valuesTab"></span></a>
   <a href="#calendars" data-icon="calendars" id="calendarsLink" hidden><span data-text="calendarsTab"></span></a>
   <a href="#history" data-icon="history"><span data-text="historyTab"></span></a>
@@ -48,6 +50,17 @@
     <div id="tiles" class="cards"></div>
     <h2 data-text="panelsTitle"></h2>
     <div id="panels" class="cards"></div>
+  </section>
+  <section id="screen" hidden>
+    <div class="wallTop">
+      <span id="wallTime"></span>
+      <span id="wallDate"></span>
+      <button id="wallFull" type="button" data-text="wallFull"></button>
+      <a href="#state" data-text="wallBack"></a>
+    </div>
+    <p id="wallLost" class="problem" role="alert" hidden></p>
+    <div id="wallCards" class="cards"></div>
+    <p class="address" data-text="alertNote"></p>
   </section>
   <section id="values" hidden>
     <h2 data-text="valuesTitle"></h2>

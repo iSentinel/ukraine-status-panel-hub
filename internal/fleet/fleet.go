@@ -77,6 +77,8 @@ type Entry struct {
 	Events   *Events       `json:"calendar"` // the last list of events sent, or nothing
 	Copied   *Copied       `json:"settings"` // the last copy of its settings, or nothing
 	Together *Together     `json:"together"` // the group of the panel, or nothing
+	View     *panel.View   `json:"view"`     // its last schedule and weather, or nothing
+	nextView time.Time     // when to ask for them again
 	misses   int           // failed requests in a row
 }
 
@@ -114,6 +116,7 @@ type Client interface {
 	Settings(ctx context.Context, target config.Panel) ([]byte, error)
 	Change(ctx context.Context, target config.Panel, body []byte) error
 	Turn(ctx context.Context, target config.Panel, screen string) error
+	View(ctx context.Context, target config.Panel) (*panel.View, error)
 }
 
 // Board says what a panel shows now. values.Board is the real one.
@@ -224,6 +227,7 @@ func (f *Fleet) feed(ctx context.Context, index int) {
 	f.show(ctx, index)
 	f.sendEvents(ctx, index)
 	f.copySettings(ctx, index)
+	f.readView(ctx, index)
 }
 
 // show sends the next values to a panel.
@@ -290,6 +294,7 @@ func (f *Fleet) answered(index int, status panel.Status, now time.Time) {
 		if hasRestarted(*old, status, now.Sub(*entry.Seen)) {
 			f.note(now, entry.Name, Restarted, status.Restart)
 			entry.Shown, entry.Events = nil, nil // a panel keeps neither over a restart
+			entry.nextView = time.Time{}         // maybe it has another firmware now
 		}
 		if old.Version != status.Version || old.Build != status.Build {
 			f.note(now, entry.Name, NewFirmware, status.Version)

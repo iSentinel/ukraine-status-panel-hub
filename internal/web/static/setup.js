@@ -3,7 +3,7 @@
 'use strict';
 
 const FIND_MS = 20000; // the Hub asks the whole home network, or a server in the internet
-const ABOUT = ['offline', 'restart', 'urgent', 'mains']; // what a message to the phone can be about
+const ABOUT = ['offline', 'restart', 'urgent', 'mains', 'plan']; // what a message to the phone can be about
 const NAME = '[a-z0-9\\-]{1,20}'; // of a calendar or a source, as in the Hub
 
 let draft = null; // the setup in the form, or nothing before it is read

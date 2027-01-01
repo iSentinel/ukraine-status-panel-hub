@@ -6,6 +6,7 @@ const THEME_KEY = 'usp-hub-theme';
 // Lines in a square of 24 x 24, the same pictures as on the page of USP Mini.
 const ICONS = {
   state: 'M3 12h4l3-8 4 16 3-8h4',
+  screen: 'M4 5h16v11H4zM12 16v4M8 20h8M8 9h5M8 12h8',
   panels: 'M3 4h18v12H3zM8 20h8',
   alert: 'M12 3l9 17H3zM12 10v4M12 17h0',
   values: 'M4 19V9M10 19V5M16 19v-7M22 19H2',

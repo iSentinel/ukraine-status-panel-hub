@@ -146,6 +146,10 @@ func (h *home) Change(_ context.Context, target config.Panel, body []byte) error
 	})
 }
 
+func (h *home) View(context.Context, config.Panel) (*panel.View, error) {
+	return nil, panel.ErrRefused
+}
+
 func (h *home) Turn(_ context.Context, target config.Panel, screen string) error {
 	return h.use(target, func(m *model) error {
 		m.turns++

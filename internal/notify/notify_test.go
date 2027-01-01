@@ -112,6 +112,10 @@ func (s *scripted) Read(context.Context, config.Panel) (panel.Status, error) {
 	return panel.Status{Alert: "clear"}, err
 }
 
+func (*scripted) View(context.Context, config.Panel) (*panel.View, error) {
+	return nil, panel.ErrRefused
+}
+
 func (*scripted) Next(string, time.Time) values.Turn { return values.Turn{} }
 func (*scripted) List(string, time.Time) string      { return "" }
 
@@ -178,6 +182,21 @@ func TestMains(t *testing.T) {
 		}
 	})
 	compare(t, phone.got, "00:04 The power is off", "00:06 The power is back")
+}
+
+func TestPlannedOutage(t *testing.T) {
+	phone := &pocket{}
+	live(t, config.Abouts, phone, func(_ *Notifier, w *world) {
+		inForce, isOld := 1, 2
+		entry := fleet.Entry{State: fleet.Online, Status: &panel.Status{Plan: &isOld},
+			View: &panel.View{Read: time.Now(), Today: []panel.Slot{{20, 90, 2}, {180, 240, 2}}}}
+		w.entries.Store(&[]fleet.Entry{entry})
+		later(time.Minute) // an old schedule says nothing
+		entry.Status = &panel.Status{Plan: &inForce}
+		w.entries.Store(&[]fleet.Entry{entry})
+		later(150 * time.Minute)
+	})
+	compare(t, phone.got, "00:01 An outage is planned soon, from 00:20 to 01:30", "02:30 An outage is planned soon, from 03:00 to 04:00")
 }
 
 func TestUrgentSource(t *testing.T) {
