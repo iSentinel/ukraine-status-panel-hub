@@ -32,7 +32,8 @@ At most 16 rules.
 ## How it works
 
 - The message comes once, when the value **begins** to fit. It comes again only
-  after the value did not fit in between, and not within ten minutes.
+  after the value did not fit in between, and not within ten minutes. When the
+  value still fits after these ten minutes, the message comes then.
 - The Hub looks at the values every ten seconds, but it reads the sources once a
   minute. A panel gets its message with its next answer, within another minute.
 - **Alerts come first.** During an alert a panel gets no message. It waits for

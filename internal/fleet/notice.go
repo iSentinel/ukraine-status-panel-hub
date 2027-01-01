@@ -2,9 +2,12 @@ package fleet
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
+
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
 )
 
 const (
@@ -25,15 +28,14 @@ func (f *Fleet) Notice(names []string, text string) {
 	for i := range f.entries {
 		entry := &f.entries[i]
 		if slices.Contains(names, entry.Name) {
-			entry.notices = append(entry.notices, notice{text, time.Now().Add(noticeTime)})
-			entry.notices = entry.notices[max(0, len(entry.notices)-maxNotices):]
+			entry.notices = newest(append(entry.notices, notice{text, time.Now().Add(noticeTime)}))
 		}
 	}
 }
 
 // sendNotice sends the oldest message that waits, when the panel has no alert.
 // Others wait for the next minute: a panel shows one at a time. A message that
-// fails waits too, until it is too old.
+// fails waits too, until it is too old. One that the panel refuses is dropped.
 func (f *Fleet) sendNotice(ctx context.Context, index int) {
 	if _, isCalm := f.calm(index); !isCalm {
 		return
@@ -44,11 +46,17 @@ func (f *Fleet) sendNotice(ctx context.Context, index int) {
 	}
 	if err := f.client.Notify(ctx, f.panels[index], next.text); err != nil {
 		slog.Warn("a message was not shown", "panel", f.panels[index].Name, "error", err)
+		if errors.Is(err, panel.ErrRefused) {
+			return
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.entries[index].notices = append([]notice{next}, f.entries[index].notices...)
+		f.entries[index].notices = newest(append([]notice{next}, f.entries[index].notices...))
 	}
 }
+
+// newest leaves only as many messages as may wait.
+func newest(all []notice) []notice { return all[max(0, len(all)-maxNotices):] }
 
 // takeNotice takes the oldest message that is still news out of the list.
 func (f *Fleet) takeNotice(index int) (notice, bool) {

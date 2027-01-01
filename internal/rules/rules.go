@@ -25,10 +25,10 @@ type Engine struct {
 	phone  func(text string)                 // sends a message to the phone
 }
 
-// state is the last answer to "does the value fit?".
+// state is what a rule has told.
 type state struct {
-	fits bool
-	told time.Time
+	isTold bool // that the value fits; false again when it does not
+	told   time.Time
 }
 
 // New makes an engine; panels and phone take the messages and must not wait.
@@ -64,12 +64,14 @@ func (e *Engine) check(sources []values.Source, now time.Time) {
 			continue
 		}
 		last := &e.states[i]
-		isNew := fits && !last.fits && now.Sub(last.told) >= quiet
-		last.fits = fits
-		if !isNew {
+		if !fits {
+			last.isTold = false
 			continue
 		}
-		last.told = now
+		if last.isTold || now.Sub(last.told) < quiet {
+			continue // told already, or it waits until the pause is over
+		}
+		last.isTold, last.told = true, now
 		text := rule.Text
 		if text == "" {
 			text = title + ": " + words(item)

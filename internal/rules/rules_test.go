@@ -45,6 +45,8 @@ func TestRule(t *testing.T) {
 		{"low again", time.Minute, charge(29.0, true), both},
 		{"up", time.Minute, charge(31.0, true), nil},
 		{"down too soon", time.Minute, charge(29.0, true), nil},
+		{"still down after the pause", quiet, charge(29.0, true), both},
+		{"told already", quiet, charge(29.0, true), nil},
 	} {
 		now, got = now.Add(step.after), nil
 		e.check(step.sources, now)

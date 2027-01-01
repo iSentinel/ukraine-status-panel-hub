@@ -55,6 +55,12 @@ func TestNotices(t *testing.T) {
 		b.err = nil
 		minute("clear", "a again")
 
+		f.Notice([]string{"a"}, "refused")
+		b.err = panel.ErrRefused
+		minute("clear")
+		b.err = nil
+		minute("clear") // it is not sent again
+
 		f.Notice([]string{"a"}, "late")
 		time.Sleep(noticeTime)
 		minute("clear")
