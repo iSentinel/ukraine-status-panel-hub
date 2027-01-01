@@ -12,6 +12,9 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/calendar"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/config"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/copies"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/notify"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/setup"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/source"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
@@ -29,6 +32,7 @@ type parts struct {
 	zone    *time.Location
 	key     string        // for the programs that send values
 	copies  *copies.Store // nil: no copies of the settings are wanted
+	phone   *notify.Notifier
 }
 
 // prepare checks a setup with its secrets. Nothing runs yet, so the page can
@@ -59,10 +63,35 @@ func prepare(file *config.File, secrets setup.Secrets, o options) (*parts, error
 	if made.zone, err = time.LoadLocation(file.Timezone); err != nil {
 		return nil, err
 	}
+	if made.phone, err = newPhone(file, secrets, made.zone); err != nil {
+		return nil, err
+	}
 	if file.SettingsCopies {
 		made.copies, err = openCopies(o)
 	}
 	return made, err
+}
+
+// newPhone prepares the messages to the phone. Without any in the setup it
+// sends nothing.
+func newPhone(file *config.File, secrets setup.Secrets, zone *time.Location) (*notify.Notifier, error) {
+	var wanted config.Notify
+	if file.Notify != nil {
+		wanted = *file.Notify
+	}
+	return notify.New(wanted, file.Language, zone, notify.Secrets{Token: secrets.Telegram, Address: secrets.Ntfy})
+}
+
+// telling is the history that also tells the phone about every event.
+type telling struct {
+	*history.Store
+	phone *notify.Notifier
+}
+
+// Event passes an event to both.
+func (t telling) Event(event fleet.Event) {
+	t.Store.Event(event)
+	t.phone.Event(event)
 }
 
 // start begins to read the sources and the calendars until ctx ends.

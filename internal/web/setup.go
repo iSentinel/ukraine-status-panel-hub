@@ -34,6 +34,8 @@ type KnownSecrets struct {
 	Calendars map[string]bool `json:"calendars"`
 	Proxmox   bool            `json:"proxmox"`
 	Values    bool            `json:"values"`
+	Telegram  bool            `json:"telegram"`
+	Ntfy      bool            `json:"ntfy"`
 }
 
 // SetupChange is a new setup from the page. An empty secret keeps the old one.

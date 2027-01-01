@@ -49,6 +49,8 @@ type File struct {
 
 	Timezone  string              `json:"timezone,omitempty"` // of the panels
 	Calendars map[string]Calendar `json:"calendars,omitempty"`
+
+	Notify *Notify `json:"notify,omitempty"` // messages to the phone
 }
 
 // Load reads the file and checks everything in it.
@@ -95,6 +97,11 @@ func Parse(raw []byte) (*File, error) {
 	}
 	if err := checkGroups(&file); err != nil {
 		return nil, err
+	}
+	if file.Notify != nil {
+		if err := file.Notify.check(); err != nil {
+			return nil, err
+		}
 	}
 	return &file, checkCalendars(&file)
 }

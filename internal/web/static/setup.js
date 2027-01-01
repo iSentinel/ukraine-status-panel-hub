@@ -1,8 +1,9 @@
-// The part "Setup": the panels, groups, calendars and sources of the Hub.
+// The part "Setup": the panels, groups, calendars, sources and messages of the Hub.
 // The form changes the object `draft`; "Save" sends it to the Hub.
 'use strict';
 
-const FIND_MS = 20000; // the Hub asks the whole home network
+const FIND_MS = 20000; // the Hub asks the whole home network, or a server in the internet
+const ABOUT = ['offline', 'restart', 'urgent', 'mains']; // what a message to the phone can be about
 const NAME = '[a-z0-9\\-]{1,20}'; // of a calendar or a source, as in the Hub
 
 let draft = null; // the setup in the form, or nothing before it is read
@@ -21,6 +22,9 @@ function makeDraft({ file, known, revision }) {
       name, link: '', remind: calendar.remind, panels: new Set(calendar.panels.map(byName)),
     })),
     language: file.language, timezone: file.timezone, settingsCopies: Boolean(file.settingsCopies), proxmox: '', values: '',
+    telegram: file.notify?.telegramChat ? { chat: file.notify.telegramChat, token: '' } : null,
+    ntfy: file.notify?.ntfy ? { address: '' } : null,
+    about: new Set(file.notify?.about || ABOUT),
   };
 }
 
@@ -37,8 +41,10 @@ function makeRequest() {
     sources: named(draft.sources, ({ name, shownOn, isNew, ...source }) => source),
     show: named(draft.panels, (panel) => draft.sources.filter((source) => source.shownOn.has(panel)).map((source) => source.name)),
     language: draft.language, timezone: draft.timezone, settingsCopies: draft.settingsCopies,
+    notify: { telegramChat: draft.telegram?.chat, ntfy: Boolean(draft.ntfy), about: [...draft.about] },
   };
-  const secrets = { calendars: named(draft.calendars, ({ link }) => link), proxmox: draft.proxmox, values: draft.values };
+  const secrets = { calendars: named(draft.calendars, ({ link }) => link), proxmox: draft.proxmox, values: draft.values,
+    telegram: draft.telegram?.token, ntfy: draft.ntfy?.address };
   return { file, secrets, revision: draft.revision };
 }
 
@@ -54,8 +60,8 @@ function field(label, object, key, rules = {}) {
 }
 
 /** A field for a secret. It never shows the one that the Hub has. */
-const secretField = (label, object, key, isKnown) => field(label, object, key,
-  { type: 'password', autocomplete: 'new-password', placeholder: isKnown ? texts.setup.known : '', required: !isKnown });
+const secretField = (label, object, key, isKnown, hint = '') => field(label, object, key,
+  { type: 'password', autocomplete: 'new-password', placeholder: isKnown ? texts.setup.known : hint, required: !isKnown });
 
 /** A box to tick. */
 function tick(label, isOn, change) {
@@ -191,6 +197,63 @@ function sourcesPart() {
     button(words.addSource, () => draft.sources.push({ name: '', type: 'nut', isNew: true, shownOn: new Set() })));
 }
 
+/** Puts the newest chat that has written to the bot into the form. */
+async function findChat() {
+  try {
+    const found = await askSetup('api/phone/chats', 'POST', { token: draft.telegram.token }, FIND_MS);
+    const newest = found.at(-1);
+    if (newest) draft.telegram.chat = newest.id;
+    setupNote(newest ? texts.setup.chatFound(newest.name) : texts.setup.noChat);
+  } catch (error) {
+    setupNote(error.message, 'bad');
+  }
+}
+
+/** Sends a message with the setup that the Hub has now. */
+async function testPhone() {
+  try {
+    await askSetup('api/phone/test', 'POST', null, FIND_MS);
+    setupNote(texts.setup.testSent, 'good');
+  } catch (error) {
+    setupNote(`${texts.setup.testFailed} ${error.message}`, 'bad');
+  }
+}
+
+/** The card of the Telegram bot. */
+const telegramCard = (words) => itemCard('Telegram', () => { draft.telegram = null; },
+  secretField(words.botToken, draft.telegram, 'token', draft.known.telegram),
+  field(words.chat, draft.telegram, 'chat', { required: true, pattern: '-?[0-9]{1,20}|@[A-Za-z0-9_]{5,32}' }),
+  button(words.findChat, findChat));
+
+/** The card of the ntfy topic. */
+const ntfyCard = (words) => itemCard('ntfy', () => { draft.ntfy = null; },
+  secretField(words.topic, draft.ntfy, 'address', draft.known.ntfy, 'https://ntfy.sh/…'));
+
+/** The card with what the messages are about. */
+function aboutCard(words) {
+  const made = element('div', 'card item');
+  made.append(element('h3', '', words.about));
+  for (const about of ABOUT) {
+    made.append(tick(words.abouts[about], draft.about.has(about), (isOn) => (isOn ? draft.about.add(about) : draft.about.delete(about))));
+  }
+  return made;
+}
+
+function phonePart() {
+  const words = texts.setup;
+  const cards = [];
+  if (draft.telegram) cards.push(telegramCard(words));
+  if (draft.ntfy) cards.push(ntfyCard(words));
+  if (cards.length) cards.push(aboutCard(words));
+  const telegram = button(words.addTelegram, () => { draft.telegram = { chat: '', token: '' }; });
+  const ntfy = button(words.addNtfy, () => { draft.ntfy = { address: '' }; });
+  telegram.disabled = Boolean(draft.telegram);
+  ntfy.disabled = Boolean(draft.ntfy);
+  const test = button(words.test, testPhone);
+  test.disabled = !(draft.known.telegram || draft.known.ntfy);
+  return setupPart(words.phone, words.phoneNote, cards, telegram, ntfy, test);
+}
+
 function otherPart() {
   const words = texts.setup;
   const languages = [...byId('language').options].map((option) => [option.value, option.textContent]);
@@ -211,7 +274,7 @@ function drawSetup() {
   if (!draft) return;
   byId('setupPanels').replaceChildren(panelsPart());
   drawChoices();
-  byId('setupOther').replaceChildren(otherPart());
+  byId('setupOther').replaceChildren(phonePart(), otherPart());
 }
 
 /** Says what happens with the setup. */

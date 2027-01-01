@@ -49,7 +49,8 @@ func givenSecrets(file *config.File, o options) setup.Secrets {
 	for name := range file.Calendars {
 		links[name] = os.Getenv(config.LinkVariable(name))
 	}
-	return setup.Secrets{Calendars: links, Proxmox: o.proxmoxToken, Values: o.valuesKey}
+	return setup.Secrets{Calendars: links, Proxmox: o.proxmoxToken, Values: o.valuesKey,
+		Telegram: o.telegramToken, Ntfy: o.ntfy}
 }
 
 // Setup gives the setup for the page. Of the secrets it says only whether
@@ -58,7 +59,8 @@ func (e *editor) Setup() web.Setup {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	all := e.saved.Or(e.given).For(e.file)
-	known := web.KnownSecrets{Calendars: map[string]bool{}, Proxmox: all.Proxmox != "", Values: all.Values != ""}
+	known := web.KnownSecrets{Calendars: map[string]bool{}, Proxmox: all.Proxmox != "", Values: all.Values != "",
+		Telegram: all.Telegram != "", Ntfy: all.Ntfy != ""}
 	for name := range all.Calendars {
 		known.Calendars[name] = true
 	}

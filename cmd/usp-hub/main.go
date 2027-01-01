@@ -61,6 +61,8 @@ Passwords are read from the environment, never from the file:
   USP_HUB_VALUES_KEY  the key for programs that send values to the Hub, at
                       least 16 characters; for sources of the type values
   USP_HUB_CALENDAR_NAME  the secret link of the calendar "name" (ICS)
+  USP_HUB_TELEGRAM_TOKEN  the token of the Telegram bot that writes to you
+  USP_HUB_NTFY        the address of your ntfy topic, https://ntfy.sh/topic
 
 More: docs/INSTALL_EN.md
 `
@@ -71,6 +73,7 @@ type options struct {
 	debug, showVersion         bool
 	panelPassword, hubPassword string
 	proxmoxToken, valuesKey    string
+	telegramToken, ntfy        string
 }
 
 // readOptions reads the command line and the environment.
@@ -92,6 +95,8 @@ func readOptions() options {
 	o.hubPassword = os.Getenv("USP_HUB_PASSWORD")
 	o.proxmoxToken = os.Getenv("PROXMOX_TOKEN")
 	o.valuesKey = os.Getenv("USP_HUB_VALUES_KEY")
+	o.telegramToken = os.Getenv("USP_HUB_TELEGRAM_TOKEN")
+	o.ntfy = os.Getenv("USP_HUB_NTFY")
 	return o
 }
 
@@ -140,13 +145,14 @@ func runOnce(ctx context.Context, o options, restart func()) error {
 	}
 	client := panel.NewClient(o.panelPassword)
 	if o.canEdit() {
-		settings.Editor, settings.Finder = edit, find.New(client)
+		settings.Editor, settings.Finder, settings.Phone = edit, find.New(client), ready.phone
 	}
 	board, calendars := ready.start(ctx)
-	all := fleet.New(ready.file.Panels, client, board, calendars, past, toCopies)
+	all := fleet.New(ready.file.Panels, client, board, calendars, telling{past, ready.phone}, toCopies)
 	all.Join(ready.file.Groups)
 	var loops sync.WaitGroup
 	loops.Go(func() { all.Run(ctx) })
+	loops.Go(func() { ready.phone.Run(ctx, all.Snapshot, board.Snapshot) })
 	defer loops.Wait() // before the history is closed
 	defer stop()
 	slog.Info("USP Hub started", "version", version, "panels", len(ready.file.Panels), "sources", len(ready.file.Sources), "listen", o.listen)
