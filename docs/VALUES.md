@@ -1,7 +1,7 @@
 # Your own values on the panels
 
 USP Hub can show values on the "Home server" screen of the panels: the charge
-of a UPS, the load of a Proxmox server, or anything your own programs know,
+of a UPS, the load of a Proxmox server, sensors of Home Assistant, or anything your own programs know,
 for example [the limits of Claude and ChatGPT](AI_LIMITS.md). The Hub reads
 its sources once a minute, and when a panel has several, it shows them in
 turn, a new one every minute.
@@ -37,6 +37,8 @@ The same can be set in the browser: [SETUP.md](SETUP.md).
 - `show`: which panel shows which sources. A panel that is not named here gets
   nothing from the Hub.
 
+A value can also send a message, such as "the UPS is below 30 %": [RULES.md](RULES.md).
+
 The page of the Hub shows the last values of every source, or why they are
 missing.
 
@@ -68,6 +70,36 @@ containers run. Several servers of one cluster are counted together.
 3. Copy `/etc/pve/pve-root-ca.pem` from the server and name the file in `ca`.
    With it the Hub knows that it talks to your server. Leave `ca` out only when
    the server has a certificate that browsers accept.
+
+### `homeassistant`: sensors of Home Assistant
+
+Up to four entities: temperatures, a meter, a switch.
+
+1. In Home Assistant open your profile, **Security**, **Long-lived access
+   tokens**, and create a token.
+2. Write it into the environment of the Hub, never into `panels.json`:
+   `USP_HUB_HA_TOKEN=THE-TOKEN`. Or enter it on the page: [SETUP.md](SETUP.md).
+3. Name the entities, as they stand in Home Assistant under **Settings**,
+   **Devices & services**, **Entities**:
+
+   ```json
+   "home": {
+     "type": "homeassistant",
+     "title": "Home",
+     "url": "http://192.168.1.5:8123",
+     "entities": [
+       {"id": "sensor.living_room_temperature", "name": "Living room"},
+       {"id": "switch.boiler"}
+     ]
+   }
+   ```
+
+Without `name` the Hub takes the name from Home Assistant. The unit comes from
+there too. An entity that is missing or not available is shown as a dash.
+
+The Hub only reads states. **The token of Home Assistant can do all that its
+user can**, so create a user without administrator rights for the Hub. Without
+encryption (`http://`) the Hub talks only to an address at home.
 
 ### `values`: your own programs
 

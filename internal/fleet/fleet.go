@@ -79,6 +79,7 @@ type Entry struct {
 	Together *Together     `json:"together"` // the group of the panel, or nothing
 	View     *panel.View   `json:"view"`     // its last schedule and weather, or nothing
 	nextView time.Time     // when to ask for them again
+	notices  []notice      // messages that wait for the panel
 	misses   int           // failed requests in a row
 }
 
@@ -117,6 +118,7 @@ type Client interface {
 	Change(ctx context.Context, target config.Panel, body []byte) error
 	Turn(ctx context.Context, target config.Panel, screen string) error
 	View(ctx context.Context, target config.Panel) (*panel.View, error)
+	Notify(ctx context.Context, target config.Panel, text string) error
 }
 
 // Board says what a panel shows now. values.Board is the real one.
@@ -224,6 +226,7 @@ func (f *Fleet) poll(ctx context.Context, index int) bool {
 
 // feed gives a panel that has just answered everything the Hub has for it.
 func (f *Fleet) feed(ctx context.Context, index int) {
+	f.sendNotice(ctx, index)
 	f.show(ctx, index)
 	f.sendEvents(ctx, index)
 	f.copySettings(ctx, index)

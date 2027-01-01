@@ -1,5 +1,5 @@
-// Package source reads values from devices and servers at home: a UPS and
-// a Proxmox server. To add a kind of source: a type with a Read function
+// Package source reads values from devices and servers at home: a UPS, a
+// Proxmox server and Home Assistant. To add a kind of source: a type with a Read function
 // here, a line in New and its fields in the package config.
 package source
 
@@ -25,15 +25,20 @@ type Reader interface {
 	Read(ctx context.Context) (values.Screen, error)
 }
 
+// Tokens are the secrets of the sources.
+type Tokens struct{ Proxmox, HomeAssistant string }
+
 // New makes the reader for a source from the file. It returns nil for a
 // source that sends its values to the Hub by itself.
-func New(source config.Source, language, proxmoxToken string) (Reader, error) {
+func New(source config.Source, language string, tokens Tokens) (Reader, error) {
 	text := words[language]
 	switch source.Type {
 	case config.TypeNUT:
 		return nut{source, text}, nil
 	case config.TypeProxmox:
-		return newProxmox(source, text, proxmoxToken)
+		return newProxmox(source, text, tokens.Proxmox)
+	case config.TypeHomeAssistant:
+		return newHomeAssistant(source, tokens.HomeAssistant)
 	case config.TypeValues:
 		return nil, nil
 	}

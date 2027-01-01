@@ -93,12 +93,16 @@ func (n *Notifier) Event(event fleet.Event) {
 	}
 }
 
-// tell puts a line into all boxes when the owner wants it. The line begins with
-// the time: the message may come much later, when the internet was away.
+// tell sends a line when the owner wants to know about this.
 func (n *Notifier) tell(about, line string) {
-	if !slices.Contains(n.about, about) {
-		return
+	if slices.Contains(n.about, about) {
+		n.Tell(line)
 	}
+}
+
+// Tell puts a line into all boxes. It never waits. The line begins with the
+// time: the message may come much later, when the internet was away.
+func (n *Notifier) Tell(line string) {
 	line = n.clock(time.Now()) + " " + line
 	for _, one := range n.boxes {
 		select {

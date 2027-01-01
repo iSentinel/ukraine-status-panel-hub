@@ -2,7 +2,8 @@
 //
 // It reads GET /api/status, the schedule and the weather (GET /api/view) and,
 // only when the file says so, a copy of the settings (GET /api/export). It sends values to the "Home server" screen
-// (POST /api/widgets) and calendar events. For panels that work together it
+// (POST /api/widgets) and calendar events; messages of
+// rules too (POST /api/notify). For panels that work together it
 // also changes settings (POST /api/config) and chooses the screen
 // (POST /api/screen). Only when the owner asks for it, it puts a copy of the
 // settings back (POST /api/import), after which the panel starts again. It
@@ -33,9 +34,11 @@ const (
 	importPath     = "/api/import"
 	screenPath     = "/api/screen"
 	viewPath       = "/api/view"
+	notifyPath     = "/api/notify"
 	connectTimeout = 4 * time.Second
 	replyTimeout   = 8 * time.Second // the whole request, the login included
 	maxReplyBytes  = 32 * 1024       // the largest reply accepted
+	noticeSeconds  = "20"            // how long a message stays on the screen
 )
 
 // The reasons why a panel could not be read. The page explains each one.
@@ -179,6 +182,11 @@ func (c *Client) Turn(ctx context.Context, target config.Panel, screen string) e
 	return c.post(ctx, target, screenPath, []byte(url.Values{"page": {screen}}.Encode()))
 }
 
+// Notify shows a short message on the whole screen of a panel.
+func (c *Client) Notify(ctx context.Context, target config.Panel, text string) error {
+	return c.post(ctx, target, notifyPath, []byte(url.Values{"text": {text}, "sec": {noticeSeconds}}.Encode()))
+}
+
 // post sends data to a panel and turns its answer into an error or nil.
 func (c *Client) post(ctx context.Context, target config.Panel, path string, body []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, replyTimeout)
@@ -225,7 +233,7 @@ func (c *Client) send(ctx context.Context, target config.Panel, method, path str
 	switch path {
 	case widgetsPath, configPath, importPath:
 		request.Header.Set("Content-Type", "application/json")
-	case screenPath:
+	case screenPath, notifyPath:
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	case eventsPath:
 		request.Header.Set("Content-Type", "text/plain; charset=utf-8")

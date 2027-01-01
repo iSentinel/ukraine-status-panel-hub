@@ -15,6 +15,7 @@ services:
       USP_HUB_PASSWORD: ${USP_HUB_PASSWORD:-}
       # Only for sources of values and calendars: docs/VALUES.md, docs/CALENDARS.md.
       PROXMOX_TOKEN: ${PROXMOX_TOKEN:-}
+      USP_HUB_HA_TOKEN: ${USP_HUB_HA_TOKEN:-}
       USP_HUB_VALUES_KEY: ${USP_HUB_VALUES_KEY:-}
       # Messages to the phone: docs/NOTIFICATIONS.md.
       USP_HUB_TELEGRAM_TOKEN: ${USP_HUB_TELEGRAM_TOKEN:-}

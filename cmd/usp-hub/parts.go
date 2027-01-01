@@ -43,7 +43,7 @@ func prepare(file *config.File, secrets setup.Secrets, o options) (*parts, error
 	made := &parts{file: file, key: secrets.Values, readers: map[string]source.Reader{},
 		senders: map[string]bool{}, links: map[string]string{}}
 	for _, name := range slices.Sorted(maps.Keys(file.Sources)) {
-		reader, err := source.New(file.Sources[name], file.Language, secrets.Proxmox)
+		reader, err := source.New(file.Sources[name], file.Language, source.Tokens{Proxmox: secrets.Proxmox, HomeAssistant: secrets.HomeAssistant})
 		if err != nil {
 			return nil, fmt.Errorf("source %q: %w", name, err)
 		}

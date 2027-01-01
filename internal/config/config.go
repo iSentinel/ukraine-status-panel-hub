@@ -52,6 +52,7 @@ type File struct {
 	Calendars map[string]Calendar `json:"calendars,omitempty"`
 
 	Notify *Notify `json:"notify,omitempty"` // messages to the phone
+	Rules  []Rule  `json:"rules,omitempty"`  // messages about values
 }
 
 // Load reads the file and checks everything in it.
@@ -103,6 +104,9 @@ func Parse(raw []byte) (*File, error) {
 		if err := file.Notify.check(); err != nil {
 			return nil, err
 		}
+	}
+	if err := checkRules(&file); err != nil {
+		return nil, err
 	}
 	return &file, checkCalendars(&file)
 }

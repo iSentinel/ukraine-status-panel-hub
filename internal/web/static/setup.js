@@ -1,9 +1,11 @@
-// The part "Setup": the panels, groups, calendars, sources and messages of the Hub.
+// The part "Setup": the panels, groups, calendars, sources, rules and messages of the Hub.
 // The form changes the object `draft`; "Save" sends it to the Hub.
 'use strict';
 
 const FIND_MS = 20000; // the Hub asks the whole home network, or a server in the internet
 const ABOUT = ['offline', 'restart', 'urgent', 'mains', 'plan']; // what a message to the phone can be about
+const CONDITIONS = ['below', 'above', 'is']; // of a rule
+const MAX_ENTITIES = 4; // values on the screen of a panel
 const NAME = '[a-z0-9\\-]{1,20}'; // of a calendar or a source, as in the Hub
 
 let draft = null; // the setup in the form, or nothing before it is read
@@ -15,18 +17,32 @@ function makeDraft({ file, known, revision }) {
   const sources = Object.entries(file.sources || {}).map(([name, source]) => ({
     ...source, name, shownOn: new Set(panels.filter((panel) => file.show?.[panel.name]?.includes(name))),
   }));
-  return {
+  const made = {
     panels, sources, known, revision,
     groups: (file.groups || []).map((group) => ({ ...group, main: byName(group.main), others: new Set(group.others.map(byName)) })),
     calendars: Object.entries(file.calendars || {}).map(([name, calendar]) => ({
       name, link: '', remind: calendar.remind, panels: new Set(calendar.panels.map(byName)),
     })),
-    language: file.language, timezone: file.timezone, settingsCopies: Boolean(file.settingsCopies), proxmox: '', values: '',
+    rules: (file.rules || []).map(makeRule(byName)),
+    language: file.language, timezone: file.timezone, settingsCopies: Boolean(file.settingsCopies), proxmox: '', homeAssistant: '', values: '',
     telegram: file.notify?.telegramChat ? { chat: file.notify.telegramChat, token: '' } : null,
     ntfy: file.notify?.ntfy ? { address: '' } : null,
     about: new Set(file.notify?.about || ABOUT),
   };
+  for (const rule of made.rules) rule.source = sources.find((source) => source.name === rule.source);
+  return made;
 }
+
+/** Turns a rule of the Hub into one of the form: the condition becomes a word and its value. */
+const makeRule = (byName) => ({ panels, below, above, is, ...rule }) => {
+  const condition = CONDITIONS.find((name) => ({ below, above, is })[name] !== undefined);
+  return { ...rule, condition, limit: { below, above, is }[condition], panels: new Set((panels || []).map(byName)) };
+};
+
+/** Turns a rule of the form into one for the Hub. */
+const ruleOf = ({ source, item, condition, limit, text, panels, phone }) => ({
+  source: source?.name, item, [condition]: condition === 'is' ? String(limit) : Number(limit), text, panels: namesOf(panels), phone: Boolean(phone),
+});
 
 /** The names of the chosen panels that are still in the list, in its order. */
 const namesOf = (chosen) => draft.panels.filter((panel) => chosen.has(panel)).map((panel) => panel.name);
@@ -39,11 +55,12 @@ function makeRequest() {
     groups: draft.groups.map(({ main, others, screens }) => ({ main: main.name, others: namesOf(others), screens })),
     calendars: named(draft.calendars, ({ panels, remind }) => ({ panels: namesOf(panels), remind })),
     sources: named(draft.sources, ({ name, shownOn, isNew, ...source }) => source),
+    rules: draft.rules.map(ruleOf),
     show: named(draft.panels, (panel) => draft.sources.filter((source) => source.shownOn.has(panel)).map((source) => source.name)),
     language: draft.language, timezone: draft.timezone, settingsCopies: draft.settingsCopies,
     notify: { telegramChat: draft.telegram?.chat, ntfy: Boolean(draft.ntfy), about: [...draft.about] },
   };
-  const secrets = { calendars: named(draft.calendars, ({ link }) => link), proxmox: draft.proxmox, values: draft.values,
+  const secrets = { calendars: named(draft.calendars, ({ link }) => link), proxmox: draft.proxmox, homeAssistant: draft.homeAssistant, values: draft.values,
     telegram: draft.telegram?.token, ntfy: draft.ntfy?.address };
   return { file, secrets, revision: draft.revision };
 }
@@ -169,6 +186,20 @@ function calendarsPart() {
     button(words.addCalendar, () => draft.calendars.push({ name: '', link: '', remind: 30, isNew: true, panels: new Set(draft.panels) })));
 }
 
+/** The fields for the entities of Home Assistant, each with a name of its own. */
+function entityFields(source) {
+  const words = texts.setup;
+  source.entities ??= [{ id: '', name: '' }];
+  const fields = source.entities.flatMap((entity) => [
+    field(words.entity, entity, 'id', { required: true, placeholder: 'sensor.temperature', pattern: '[a-z0-9_]+\\.[a-z0-9_]+' }),
+    field(words.entityName, entity, 'name', { maxLength: 24 }),
+  ]);
+  const line = element('div', 'filters');
+  if (source.entities.length < MAX_ENTITIES) line.append(button(words.addEntity, () => source.entities.push({ id: '', name: '' })));
+  if (source.entities.length > 1) line.append(button(words.removeEntity, () => source.entities.pop()));
+  return [...fields, line];
+}
+
 /** The fields that a source of this type needs. */
 function sourceFields(source) {
   const words = texts.setup;
@@ -182,19 +213,84 @@ function sourceFields(source) {
       secretField(words.token, draft, 'proxmox', draft.known.proxmox),
       field(words.ca, source, 'ca', { placeholder: '/etc/usp-hub/pve-root-ca.pem' })];
   }
+  if (source.type === 'homeassistant') {
+    return [title, field(words.address, source, 'url', { required: true, placeholder: 'http://192.168.1.5:8123', pattern: 'https?://.+' }),
+      secretField(words.homeToken, draft, 'homeAssistant', draft.known.homeAssistant), ...entityFields(source)];
+  }
   const key = secretField(words.key, draft, 'values', draft.known.values);
   key.querySelector('input').minLength = 16;
   return [key];
 }
 
+/** Another type of a source: the fields of the old one would be refused. */
+function changeType(source, type) {
+  for (const name of ['address', 'ups', 'url', 'ca', 'entities']) delete source[name];
+  source.type = type;
+  drawSetup();
+}
+
+/** Removes a source and the rules about it. */
+function removeSource(source) {
+  drop(draft.sources, source);
+  draft.rules = draft.rules.filter((rule) => rule.source !== source);
+}
+
 function sourcesPart() {
   const words = texts.setup;
-  const cards = draft.sources.map((source) => itemCard(source.name || words.newSource, () => drop(draft.sources, source),
+  const cards = draft.sources.map((source) => itemCard(source.name || words.newSource, () => removeSource(source),
     field(words.shortName, source, 'name', { required: true, pattern: NAME, readOnly: !source.isNew }),
-    choice(words.type, Object.entries(words.types), source.type, (type) => { source.type = type; drawSetup(); }),
+    choice(words.type, Object.entries(words.types), source.type, (type) => changeType(source, type)),
     ...sourceFields(source), panelTicks(words.shownOn, source.shownOn)));
   return setupPart(texts.valuesTab, words.sourcesNote, cards,
     button(words.addSource, () => draft.sources.push({ name: '', type: 'nut', isNew: true, shownOn: new Set() })));
+}
+
+/** The values of a source to choose from: [name for the rule, words]. The value of the rule is always there. */
+function itemChoices(rule) {
+  const choices = rule.source?.type === 'homeassistant' ? entityChoices(rule.source) : nameChoices(rule.source);
+  if (rule.item && !choices.some(([name]) => name === rule.item)) choices.push([rule.item, rule.item]);
+  return choices;
+}
+
+/** Entities go by their id: two can have the same caption. */
+function entityChoices({ entities = [] }) {
+  return entities.filter(({ id }) => id).map(({ id, name }) => [id, name ? `${name} (${id})` : id]);
+}
+
+/** Other values go by the name on the screen. One that is there twice does not say which value is meant. */
+function nameChoices(source) {
+  const screen = data.sources.find(({ name }) => name === source?.name)?.screen;
+  const names = (screen?.items || []).map((item) => item.name);
+  return names.filter((name) => names.indexOf(name) === names.lastIndexOf(name)).map((name) => [name, name]);
+}
+
+/** A name for the values to choose from, or a field to type it before the source has any. */
+function itemField(rule) {
+  const words = texts.setup;
+  const choices = itemChoices(rule);
+  if (!choices.length) return field(words.item, rule, 'item', { required: true, maxLength: 24 });
+  rule.item ||= choices[0][0];
+  return choice(words.item, choices, rule.item, (item) => { rule.item = item; });
+}
+
+/** The card of one rule. */
+function ruleCard(rule, index) {
+  const words = texts.setup;
+  const limit = rule.condition === 'is' ? { required: true, maxLength: 16 } : { required: true, type: 'number', step: 'any' };
+  return itemCard(`${words.rule} ${index + 1}`, () => drop(draft.rules, rule),
+    choice(words.source, draft.sources.map((source) => [source, source.name || words.newSource]), rule.source, (source) => { rule.source = source; rule.item = ''; drawSetup(); }),
+    itemField(rule),
+    choice(words.condition, CONDITIONS.map((name) => [name, words.conditions[name]]), rule.condition, (name) => { rule.condition = name; rule.limit = ''; drawSetup(); }),
+    field(words.limit, rule, 'limit', limit),
+    field(words.ruleText, rule, 'text', { maxLength: 96, placeholder: words.ruleTextEmpty }),
+    panelTicks(words.ruleShow, rule.panels), tick(words.rulePhone, Boolean(rule.phone), (isOn) => { rule.phone = isOn; }));
+}
+
+function rulesPart() {
+  const words = texts.setup;
+  const add = button(words.addRule, () => draft.rules.push({ source: draft.sources[0], item: '', condition: 'below', limit: '', text: '', panels: new Set(draft.panels) }));
+  add.disabled = !draft.sources.length;
+  return setupPart(words.rules, words.rulesNote, draft.rules.map(ruleCard), add);
 }
 
 /** Puts a chat into the form. Saving is another step. */
@@ -273,7 +369,7 @@ function otherPart() {
 
 /** Draws the parts that offer the panels to choose from. */
 function drawChoices() {
-  byId('setupChoices').replaceChildren(groupsPart(), calendarsPart(), sourcesPart());
+  byId('setupChoices').replaceChildren(groupsPart(), calendarsPart(), sourcesPart(), rulesPart());
 }
 
 /** Draws the form from the draft. */

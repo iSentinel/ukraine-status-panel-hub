@@ -47,7 +47,7 @@ func readUPS(t *testing.T, answer string) (values.Screen, error) {
 		}
 	}()
 	reader, err := New(config.Source{Type: "nut", Title: "UPS", UPS: "home",
-		Address: listener.Addr().String()}, "en", "")
+		Address: listener.Addr().String()}, "en", Tokens{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func readServer(t *testing.T, code int, body string) (values.Screen, error) {
 		t.Fatal(err)
 	}
 	source := config.Source{Type: "proxmox", Title: "Proxmox", URL: server.URL, CA: ca}
-	reader, err := New(source, "en", "u@pve!hub=s")
+	reader, err := New(source, "en", Tokens{Proxmox: "u@pve!hub=s"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestProxmox(t *testing.T) {
 	if _, err := readServer(t, 200, `{"data":[]}`); err == nil {
 		t.Error("an empty list was taken")
 	}
-	if _, err := New(config.Source{Type: "proxmox"}, "en", ""); err == nil {
+	if _, err := New(config.Source{Type: "proxmox"}, "en", Tokens{}); err == nil {
 		t.Error("no token is needed")
 	}
 }

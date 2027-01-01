@@ -4,6 +4,7 @@ package values
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,7 +48,14 @@ type Item struct {
 	Low    *float64 `json:"lo,omitempty"` // below it the value is yellow
 	High   *float64 `json:"hi,omitempty"` // above it the value is yellow
 	State  string   `json:"st,omitempty"` // ok, warn or bad
+
+	// ID names the value for the rules when its name on the screen may change
+	// or be there twice. A panel does not get it.
+	ID string `json:"-"`
 }
+
+// Key is what a rule calls the value.
+func (i Item) Key() string { return cmp.Or(i.ID, i.Name) }
 
 // Screen is the text of the "Home server" screen of a panel.
 type Screen struct {

@@ -221,6 +221,10 @@ func TestChangeImportAndTurn(t *testing.T) {
 	if err := client.Import(t.Context(), target, []byte("{}")); err != nil || got != "POST /api/import application/json {}" {
 		t.Errorf("a copy: %v, %s", err, got)
 	}
+	if err := client.Notify(t.Context(), target, "Мало & 5 %"); err != nil ||
+		got != "POST /api/notify application/x-www-form-urlencoded sec=20&text=%D0%9C%D0%B0%D0%BB%D0%BE+%26+5+%25" {
+		t.Errorf("a message: %v, %s", err, got)
+	}
 	if err := client.Turn(t.Context(), target, "weather2"); err != nil ||
 		got != "POST /api/screen application/x-www-form-urlencoded page=weather2" {
 		t.Errorf("screen: %v, %s", err, got)
