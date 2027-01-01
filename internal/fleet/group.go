@@ -98,7 +98,7 @@ func (f *Fleet) calm(index int) (panel.Status, bool) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	entry := f.entries[index]
-	if entry.State != Online || entry.Reason != "" || entry.Status.Alert != "clear" {
+	if entry.State != Online || entry.Reason != "" || entry.Status.Alert != "clear" || time.Since(*entry.Seen) > calmFor {
 		return panel.Status{}, false
 	}
 	return *entry.Status, true
@@ -170,6 +170,20 @@ func (f *Fleet) follow(ctx context.Context, g *group, index int) {
 	if len(missing) == 0 {
 		other.next = now.Add(readOther)
 		f.setTogether(index, nil, other.refused)
+		return
+	}
+	f.sendMissing(ctx, g, index, missing)
+}
+
+// sendMissing changes the settings of a panel that follows. Reading them took
+// time, so an alert may have begun there or on the main panel: when one of the
+// two answers is old by now, the settings wait for the next poll.
+func (f *Fleet) sendMissing(ctx context.Context, g *group, index int, missing together.Settings) {
+	other := g.others[index]
+	_, isMainCalm := f.calm(g.members[0])
+	_, isCalm := f.calm(index)
+	if !isMainCalm || !isCalm {
+		other.next = time.Time{}
 		return
 	}
 	body, err := missing.Body()

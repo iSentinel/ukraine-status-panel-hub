@@ -24,8 +24,13 @@ const (
 	missesToOffline = 2
 	// MaxEvents limits the list of events; the oldest ones are dropped.
 	MaxEvents = 200
-	// restartSlack is how far the clock of a panel may be off, in seconds.
-	restartSlack = 60
+	// How far the uptime of a panel may be behind the clock without a restart,
+	// in seconds: an answer can take some of them, and in a long silence the
+	// clock of the panel can be a little slow.
+	minSlack, maxSlack = 10, 60
+	// calmFor is how long "no alert" is believed for changes that can wait. The
+	// panels of a group take turns, and a slow one delays those after it.
+	calmFor = 30 * time.Second
 	// renewEvents is how often the same list of events is sent again: a panel
 	// drops its list after a day, or earlier when alerts need the memory.
 	renewEvents = time.Hour
@@ -359,11 +364,14 @@ func (s *Shown) at(now time.Time) *Shown {
 }
 
 // hasRestarted compares two answers of a panel that are `between` apart.
-// Without a restart its uptime grows by the same time. This also finds a
-// restart during a long silence, after which the uptime may be larger again.
+// Without a restart its uptime grows by the same time. After one it cannot be
+// longer than `between`, but it may well be larger than before: a panel that
+// had run for 30 s and started again 50 s ago.
 func hasRestarted(old, status panel.Status, between time.Duration) bool {
-	expected := old.Uptime + int64(between.Seconds())
-	return status.Uptime < old.Uptime || status.Uptime+restartSlack < expected
+	passed := int64(between.Seconds())
+	slack := min(minSlack+int64(between.Minutes()), maxSlack)
+	return status.Uptime < old.Uptime ||
+		status.Uptime <= passed && status.Uptime+slack < old.Uptime+passed
 }
 
 // reasonOf gives the short name of a failure; the page has the full text.
