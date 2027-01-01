@@ -384,6 +384,25 @@ async function checkAlertTile(page, hub) {
   hub.panels = usual;
 }
 
+/** The schedule cannot be read again while the status stays good: an old one is not shown. */
+async function checkOldPlan(shown, next, power, view) {
+  const [panel] = shown({});
+  const at = (read, changes = {}) => ({ ...panel, view: { ...view, read, ...changes } });
+  const late = { minute: 1430, today: [[0, 60, 2]], tomorrow: [[1200, 1260, 2]] };
+  const none = 'Power The power is on';
+  for (const [name, panels, want] of [
+    ['too old', [at('2026-12-31T10:50:00Z')], none],
+    ['after a second midnight', [at('2026-12-29T11:58:00Z')], none],
+    ['after midnight', [at('2026-12-31T11:40:00Z', late)], `${none} Outages today: 20:00–21:00`],
+    ['midnight, no next day', [at('2026-12-31T11:40:00Z', { ...late, tomorrow: undefined })], none],
+    ['the next panel', [at('2026-12-31T10:50:00Z'), at('2026-12-31T11:58:00Z', late)], `${none} Outages today: 00:00–01:00 Tomorrow: 20:00–21:00`],
+    ['read again', [at('2026-12-31T11:59:00Z', { today: [[1140, 1200, 2]] })], `${none} Outages today: 19:00–20:00 Tomorrow: none planned`],
+  ]) {
+    await next(panels);
+    assert.equal(await power(), want, name);
+  }
+}
+
 /** The screen for a tablet: alert, power, weather and values; nothing old looks like now. */
 async function checkScreen(page, hub) {
   const usual = hub.panels;
@@ -407,6 +426,7 @@ async function checkScreen(page, hub) {
   await next(shown({ miniSvitlobot: 'power off', miniPowerEmergency: true }, 'active'));
   assert.ok((await cards.first().getAttribute('class')).includes('on') && (await textOf(0)).includes('ALERT'));
   assert.equal(await textOf(1), 'Power The power is off Emergency outages, the schedule does not apply');
+  await checkOldPlan(shown, next, () => textOf(1), view);
   hub.alive = false;
   await page.clock.runFor(20000);
   await page.locator('#wallLost').waitFor();

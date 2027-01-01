@@ -51,7 +51,7 @@ func TestView(t *testing.T) {
 		check("none during an alert", 2)
 		w.alert, w.err = "clear", panel.ErrRefused
 		w.minutes(f, 60)
-		check("once an hour after a failure", 3)
+		check("once an hour after a refusal", 3)
 		if entries, _ := f.Snapshot(time.Now()); entries[0].View == nil || entries[0].View.Minute != 2 {
 			t.Errorf("the last view is lost: %+v", entries[0].View)
 		}
@@ -59,5 +59,8 @@ func TestView(t *testing.T) {
 		w.uptime, w.err = 0, nil
 		w.minutes(f, 1)
 		check("again after a restart", 5)
+		w.err = panel.ErrNoAnswer
+		w.minutes(f, 15)
+		check("soon after a failure", 8)
 	})
 }

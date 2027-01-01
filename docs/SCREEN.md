@@ -30,3 +30,6 @@ minute, so an alert can come up to a minute late. Follow the official signals.
   of now.
 - The Hub asks each panel for the schedule and the weather every five minutes.
   The panel answers from its memory. During an alert the Hub does not ask.
+- A schedule that the Hub could not read again for an hour is no longer shown: a
+  new one may be in force. It comes back with the next answer. Weather that is
+  older than two hours is marked as old.

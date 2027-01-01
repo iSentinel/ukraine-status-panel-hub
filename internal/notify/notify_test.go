@@ -194,9 +194,36 @@ func TestPlannedOutage(t *testing.T) {
 		later(time.Minute) // an old schedule says nothing
 		entry.Status = &panel.Status{Plan: &inForce}
 		w.entries.Store(&[]fleet.Entry{entry})
-		later(150 * time.Minute)
+		later(139 * time.Minute)
+		entry.View = &panel.View{Read: time.Now(), Minute: 140, Today: entry.View.Today} // read again
+		w.entries.Store(&[]fleet.Entry{entry})
+		later(11 * time.Minute)
 	})
 	compare(t, phone.got, "00:01 An outage is planned soon, from 00:20 to 01:30", "02:30 An outage is planned soon, from 03:00 to 04:00")
+}
+
+// TestOldPlan: the status stays good while the schedule cannot be read again.
+// It may have changed since, so nothing is sent until a new one is there.
+func TestOldPlan(t *testing.T) {
+	phone := &pocket{}
+	live(t, config.Abouts, phone, func(_ *Notifier, w *world) {
+		inForce := 1
+		with := func(minute int, today, tomorrow []panel.Slot) fleet.Entry {
+			return fleet.Entry{State: fleet.Online, Status: &panel.Status{Plan: &inForce},
+				View: &panel.View{Read: time.Now(), Minute: minute, Today: today, Tomorrow: tomorrow}}
+		}
+		daily := []panel.Slot{{180, 240, 2}}
+		old := with(0, daily, daily)
+		w.entries.Store(&[]fleet.Entry{old})
+		later(50 * time.Hour) // over two midnights
+		// The next panel speaks when the first one has only an old schedule.
+		w.entries.Store(&[]fleet.Entry{old, with(120, []panel.Slot{{140, 170, 2}}, nil)})
+		later(10 * time.Minute)
+		// The first one can be read again.
+		w.entries.Store(&[]fleet.Entry{with(130, []panel.Slot{{200, 220, 2}}, nil)})
+		later(45 * time.Minute)
+	})
+	compare(t, phone.got, "02:00 An outage is planned soon, from 02:20 to 02:50", "02:50 An outage is planned soon, from 03:20 to 03:40")
 }
 
 func TestUrgentSource(t *testing.T) {

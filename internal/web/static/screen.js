@@ -2,6 +2,7 @@
 'use strict';
 
 const DAY_MINUTES = 1440;
+const PLAN_OLD_MS = 3600000; // a new schedule may be in force since; view.go has the same limit
 const VIEW_OLD_MS = 2 * 3600000; // an alert can hold back the schedule and the weather
 
 const isScreenOpen = () => !byId('screen').hidden;
@@ -45,10 +46,11 @@ function dayLine(name, slots, minute) {
   return made;
 }
 
-/** The schedule of one panel for today and tomorrow, moved on when midnight has passed since. */
+/** The schedule of one panel for today and tomorrow, moved on when midnight has passed since; null when it is too old. */
 function daysOf(view) {
-  const minute = view.minute + Math.floor((Date.parse(data.now) - Date.parse(view.read)) / 60000);
-  if (view.minute < 0) return null;
+  const age = Date.parse(data.now) - Date.parse(view.read);
+  if (view.minute < 0 || age > PLAN_OLD_MS) return null;
+  const minute = view.minute + Math.floor(age / 60000);
   if (minute < DAY_MINUTES) return { minute, today: view.today, tomorrow: view.tomorrow };
   return { minute: minute - DAY_MINUTES, today: view.tomorrow };
 }
@@ -59,7 +61,7 @@ function powerCard() {
   const mains = (lost ? [] : data.panels).filter((panel) => panel.state === 'online' && !panel.reason).map((panel) => panel.status.miniSvitlobot);
   const isOn = mains.includes('power on');
   const isOff = mains.includes('power off');
-  const planned = panelWith(({ status, view }) => status.miniPowerState === 1 && !status.miniPowerEmergency && view.today);
+  const planned = panelWith(({ status, view }) => status.miniPowerState === 1 && !status.miniPowerEmergency && daysOf(view)?.today);
   const isEmergency = !lost && data.panels.some((panel) => panel.state === 'online' && panel.status.miniPowerEmergency);
   if (!isOn && !isOff && !planned && !isEmergency) return null;
   const made = element('article', `card ${isOff && !isOn ? 'on' : ''}`.trim());
@@ -68,7 +70,7 @@ function powerCard() {
   if (isOn !== isOff) made.append(element('p', 'big', isOn ? words.mainsOn : words.mainsOff));
   if (isEmergency) made.append(element('p', 'warn', words.emergency));
   const days = planned && daysOf(planned.view);
-  if (days?.today) made.append(dayLine(words.today, days.today, days.minute));
+  if (days) made.append(dayLine(words.today, days.today, days.minute));
   if (days?.tomorrow) made.append(dayLine(words.tomorrow, days.tomorrow));
   return made;
 }

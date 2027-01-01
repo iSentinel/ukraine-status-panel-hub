@@ -160,10 +160,10 @@ func (n *Notifier) lookAtMains(entries []fleet.Entry) {
 }
 
 // lookAtPlan tells of an outage that the schedule has soon. The first panel
-// with a schedule speaks for the home.
+// with a schedule that is not too old speaks for the home.
 func (n *Notifier) lookAtPlan(entries []fleet.Entry, now time.Time) {
 	for _, entry := range entries {
-		if entry.State != fleet.Online || entry.View == nil || !entry.Status.HasPlan() {
+		if entry.State != fleet.Online || !entry.Status.HasPlan() || entry.View == nil || !entry.View.HasPlan(now) {
 			continue
 		}
 		start, end, isKnown := entry.View.NextOutage(now)
