@@ -56,6 +56,9 @@ type File struct {
 
 	// AlertServer asks the Hub to tell the panels about alerts too.
 	AlertServer bool `json:"alertServer,omitempty"`
+
+	// ShareData asks the Hub to load weather, rates and schedules for the panels.
+	ShareData bool `json:"shareData,omitempty"`
 }
 
 // Load reads the file and checks everything in it.

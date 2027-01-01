@@ -8,7 +8,7 @@ const CONDITIONS = ['below', 'above', 'is']; // of a rule
 const MAX_ENTITIES = 4; // values on the screen of a panel
 const NAME = '[a-z0-9\\-]{1,20}'; // of a calendar or a source, as in the Hub
 
-const hubAddress = { host: /^[0-9.]+$/.test(location.hostname) ? location.hostname : '' }; // as the panels see the Hub
+const hubAddress = { host: /^[0-9.]+$/.test(location.hostname) ? location.hostname : '', port: Number(location.port) || 80 }; // as the panels see the Hub
 let draft = null; // the setup in the form, or nothing before it is read
 
 /** Turns the answer of the Hub into the draft: names of panels become the panels themselves. */
@@ -29,7 +29,7 @@ function makeDraft({ file, known, revision }) {
     telegram: file.notify?.telegramChat ? { chat: file.notify.telegramChat, token: '' } : null,
     ntfy: file.notify?.ntfy ? { address: '' } : null,
     about: new Set(file.notify?.about || ABOUT),
-    alertServer: Boolean(file.alertServer), alertsInUa: '',
+    shareData: Boolean(file.shareData), alertServer: Boolean(file.alertServer), alertsInUa: '',
   };
   for (const rule of made.rules) rule.source = sources.find((source) => source.name === rule.source);
   return made;
@@ -59,7 +59,7 @@ function makeRequest() {
     sources: named(draft.sources, ({ name, shownOn, isNew, ...source }) => source),
     rules: draft.rules.map(ruleOf),
     show: named(draft.panels, (panel) => draft.sources.filter((source) => source.shownOn.has(panel)).map((source) => source.name)),
-    language: draft.language, timezone: draft.timezone, settingsCopies: draft.settingsCopies, alertServer: draft.alertServer,
+    language: draft.language, timezone: draft.timezone, settingsCopies: draft.settingsCopies, alertServer: draft.alertServer, shareData: draft.shareData,
     notify: { telegramChat: draft.telegram?.chat, ntfy: Boolean(draft.ntfy), about: [...draft.about] },
   };
   const secrets = { calendars: named(draft.calendars, ({ link }) => link), proxmox: draft.proxmox, homeAssistant: draft.homeAssistant, values: draft.values,
@@ -368,11 +368,17 @@ function alertState() {
   return `${services.join(', ')}. ${words.alertsFor}: ${names.join(', ') || '–'}`;
 }
 
+/** What the Hub loads for the panels now. */
+function sharedState() {
+  if (!data.shared) return texts.setup.alertsOff;
+  return data.shared.map(({ name, answers, fresh }) => `${name}: ${texts.freshOf(fresh, answers)}`).join(', ') || texts.setup.notAsked;
+}
+
 /** Tells all panels to use this Hub and says which ones did not take it. */
 async function connectPanels() {
   setupNote(texts.setup.connecting);
   try {
-    const all = await askSetup('api/connect', 'POST', { host: hubAddress.host }, FIND_MS);
+    const all = await askSetup('api/connect', 'POST', hubAddress, FIND_MS);
     const failed = all.filter(({ reason }) => reason).map(({ panel, reason }) => `${panel}: ${texts.setup.connectReasons[reason] || texts[reason] || reason}`);
     setupNote(failed.length ? failed.join(' ') : texts.setup.connected, failed.length ? 'bad' : 'good');
   } catch (error) {
@@ -387,12 +393,15 @@ function servicePart() {
   const token = field(words.alertsToken, draft, 'alertsInUa', { type: 'password', autocomplete: 'new-password', placeholder: draft.known.alertsInUa ? words.known : words.optional });
   alerts.append(element('h3', '', words.alertServer), tick(words.alertServerOn, draft.alertServer, (isOn) => { draft.alertServer = isOn; }),
     token, element('p', 'address', alertState()));
+  const shared = element('div', 'card item');
+  shared.append(element('h3', '', words.shared), tick(words.sharedOn, draft.shareData, (isOn) => { draft.shareData = isOn; }),
+    element('p', 'address', sharedState()));
   const link = element('div', 'card item');
   const connect = button(words.connect, connectPanels);
-  connect.disabled = !data.alerts;
+  connect.disabled = !(data.alerts || data.shared);
   link.append(element('h3', '', words.connectTitle), field(words.hubAddress, hubAddress, 'host', { placeholder: '192.168.1.10' }),
     element('p', 'address', words.connectNote), connect);
-  return setupPart(words.service, words.serviceNote, [alerts, link]);
+  return setupPart(words.service, words.serviceNote, [shared, alerts, link]);
 }
 
 function otherPart() {

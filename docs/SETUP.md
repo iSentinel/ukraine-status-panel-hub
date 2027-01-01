@@ -2,7 +2,8 @@
 
 The part **Setup** of the page changes everything that `panels.json` can hold:
 panels, groups, calendars, sources of values, rules, messages to the phone, the alert
-server ([ALERT_SERVER.md](ALERT_SERVER.md)),
+server ([ALERT_SERVER.md](ALERT_SERVER.md)), shared downloads
+([SHARED_DATA.md](SHARED_DATA.md)),
 language and time zone.
 
 ## What it needs

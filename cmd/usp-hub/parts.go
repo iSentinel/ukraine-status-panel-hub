@@ -21,6 +21,7 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/panel"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/rules"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/setup"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/share"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/source"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/stats"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
@@ -41,6 +42,7 @@ type parts struct {
 	copies  *copies.Store // nil: no copies of the settings are wanted
 	phone   *notify.Notifier
 	alerts  *alerts.Server // nil: not wanted
+	shared  *share.Store   // nil: not wanted
 }
 
 // prepare checks a setup with its secrets. Nothing runs yet, so the page can
@@ -48,19 +50,8 @@ type parts struct {
 func prepare(file *config.File, secrets setup.Secrets, o options) (*parts, error) {
 	made := &parts{file: file, key: secrets.Values, readers: map[string]source.Reader{},
 		senders: map[string]bool{}, links: map[string]string{}}
-	for _, name := range slices.Sorted(maps.Keys(file.Sources)) {
-		reader, err := source.New(file.Sources[name], file.Language, source.Tokens{Proxmox: secrets.Proxmox, HomeAssistant: secrets.HomeAssistant})
-		if err != nil {
-			return nil, fmt.Errorf("source %q: %w", name, err)
-		}
-		if reader == nil {
-			made.senders[name] = true
-		} else {
-			made.readers[name] = reader
-		}
-	}
-	if len(made.senders) > 0 && len(made.key) < minKey {
-		return nil, fmt.Errorf("a source of the type values needs USP_HUB_VALUES_KEY with at least %d characters", minKey)
+	if err := made.addSources(secrets); err != nil {
+		return nil, err
 	}
 	var err error
 	for name := range file.Calendars {
@@ -79,10 +70,32 @@ func prepare(file *config.File, secrets setup.Secrets, o options) (*parts, error
 			return nil, err
 		}
 	}
+	if file.ShareData {
+		made.shared = share.New()
+	}
 	if file.SettingsCopies {
 		made.copies, err = openCopies(o)
 	}
 	return made, err
+}
+
+// addSources makes the readers of the sources of values.
+func (p *parts) addSources(secrets setup.Secrets) error {
+	for _, name := range slices.Sorted(maps.Keys(p.file.Sources)) {
+		reader, err := source.New(p.file.Sources[name], p.file.Language, source.Tokens{Proxmox: secrets.Proxmox, HomeAssistant: secrets.HomeAssistant})
+		if err != nil {
+			return fmt.Errorf("source %q: %w", name, err)
+		}
+		if reader == nil {
+			p.senders[name] = true
+		} else {
+			p.readers[name] = reader
+		}
+	}
+	if len(p.senders) > 0 && len(p.key) < minKey {
+		return fmt.Errorf("a source of the type values needs USP_HUB_VALUES_KEY with at least %d characters", minKey)
+	}
+	return nil
 }
 
 // newPhone prepares the messages to the phone. Without any in the setup it
@@ -167,8 +180,11 @@ func (p *parts) serveOwn(settings *web.Options, all *fleet.Fleet) {
 	if p.alerts != nil {
 		settings.Alerts = p.alerts
 	}
-	settings.Connect = func(ctx context.Context, host netip.Addr) []fleet.Connected {
-		return all.Connect(ctx, p.forPanels(host))
+	if p.shared != nil {
+		settings.Shared = p.shared
+	}
+	settings.Connect = func(ctx context.Context, hub netip.AddrPort) []fleet.Connected {
+		return all.Connect(ctx, p.forPanels(hub))
 	}
 }
 
@@ -180,6 +196,9 @@ func (p *parts) startLoops(ctx context.Context, all *fleet.Fleet, board *values.
 	loops.Go(func() { p.phone.Run(ctx, all.Snapshot, board.Snapshot) })
 	if p.alerts != nil {
 		loops.Go(func() { p.alerts.Run(ctx) })
+	}
+	if p.shared != nil {
+		loops.Go(func() { p.shared.Run(ctx) })
 	}
 	return loops
 }
@@ -201,12 +220,15 @@ func openCopies(o options) (*copies.Store, error) {
 	return store, nil
 }
 
-// forPanels are the settings that lead a panel to this Hub. host is the
-// address of the Hub at home.
-func (p *parts) forPanels(host netip.Addr) map[string]any {
+// forPanels are the settings that lead a panel to this Hub. hub is the
+// address of its page at home.
+func (p *parts) forPanels(hub netip.AddrPort) map[string]any {
 	settings := map[string]any{}
 	if p.alerts != nil {
-		settings["alertRelay"] = p.alerts.ForPanel(host)
+		settings["alertRelay"] = p.alerts.ForPanel(hub.Addr())
+	}
+	if p.shared != nil {
+		settings["hub"] = hub.String()
 	}
 	return settings
 }

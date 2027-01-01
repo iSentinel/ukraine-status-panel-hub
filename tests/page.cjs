@@ -32,6 +32,7 @@ const reply = {
   ],
   copies: true,
   setup: true,
+  shared: [{ name: 'api.open-meteo.com', answers: 2, fresh: 1 }],
   alerts: { port: '8642', panels: ['192.168.1.50', '192.168.1.99'], services: [{ name: 'siren.pp.ua', fresh: true }, { name: 'dan.org.ua', fresh: false }] },
   calendars: [
     { name: 'home', count: 5, seen: now, error: '' },
@@ -66,7 +67,7 @@ const setup = {
     groups: [{ main: 'Kitchen', others: ['New'], screens: true }],
     sources: { limits: { type: 'values' } }, show: { Kitchen: ['limits'] },
     calendars: { home: { panels: ['Kitchen', 'New'], remind: 30 } },
-    language: 'uk', timezone: 'Europe/Kyiv', settingsCopies: true, alertServer: false,
+    language: 'uk', timezone: 'Europe/Kyiv', settingsCopies: true, alertServer: false, shareData: false,
   },
   known: { calendars: { home: true }, proxmox: false, values: true },
   revision: 'r1',
@@ -389,16 +390,18 @@ async function checkService(page, hub, save) {
   const part = page.locator('#setupOther section').nth(1);
   assert.ok((await part.innerText()).includes('siren.pp.ua: fresh data, dan.org.ua: old data. Connected panels: Kitchen, 192.168.1.99'), await part.innerText());
   await part.getByRole('checkbox', { name: 'tells the panels' }).check();
+  assert.ok((await part.innerText()).includes('api.open-meteo.com: 1 of 2 fresh'), await part.innerText());
+  await part.getByRole('checkbox', { name: 'loads weather' }).check();
   await part.getByLabel('Token of alerts.in.ua').fill('my-token');
   await save();
   await page.clock.runFor(1500);
   await page.locator('#setupNote', { hasText: 'Saved' }).waitFor();
-  assert.deepEqual([hub.saved.file.alertServer, hub.saved.secrets.alertsInUa], [true, 'my-token']);
+  assert.deepEqual([hub.saved.file.alertServer, hub.saved.file.shareData, hub.saved.secrets.alertsInUa], [true, true, 'my-token']);
   await part.getByLabel('IP address of the Hub').fill('192.168.1.10');
   await part.getByRole('button', { name: 'Connect all panels' }).click();
-  await page.locator('#setupNote', { hasText: `${EVIL}: the firmware cannot do this yet` }).waitFor();
+  await page.locator('#setupNote', { hasText: `${EVIL}: the firmware cannot do all of this` }).waitFor();
   assert.ok((await page.innerText('#setupNote')).includes('New: The panel does not answer'));
-  assert.deepEqual(hub.connected, { host: '192.168.1.10' });
+  assert.deepEqual(hub.connected, { host: '192.168.1.10', port: 80 });
 }
 
 /** The chosen language stays, a phone has no sideways scroll, names never run as code. */

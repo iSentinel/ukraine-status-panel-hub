@@ -62,3 +62,15 @@ func TestConnect(t *testing.T) {
 		t.Errorf("the log: %s", text)
 	}
 }
+
+// TestHasTaken: the address for shared data is a plain text, not a group.
+func TestHasTaken(t *testing.T) {
+	for _, test := range []struct {
+		has  any
+		want bool
+	}{{"192.168.1.10:8080", true}, {"", false}, {"192.168.1.9:8080", false}, {nil, false}, {map[string]any{}, false}} {
+		if hasTaken("192.168.1.10:8080", test.has) != test.want {
+			t.Errorf("%v", test.has)
+		}
+	}
+}

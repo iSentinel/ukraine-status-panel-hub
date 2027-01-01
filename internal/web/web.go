@@ -1,6 +1,7 @@
 // Package web serves the page of the Hub and the data behind it.
 //
-// Two addresses take something: /api/values/NAME, where a program with the
+// The panels read public data under /load/ (package share). Two addresses take
+// something: /api/values/NAME, where a program with the
 // right key can send values, and /api/setup, where the owner changes the setup
 // of the Hub (setup.go).
 package web
@@ -28,6 +29,7 @@ import (
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/copies"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/fleet"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/history"
+	"github.com/iSentinel/ukraine-status-panel-hub/internal/share"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/stats"
 	"github.com/iSentinel/ukraine-status-panel-hub/internal/values"
 )
@@ -87,6 +89,7 @@ type Options struct {
 	Restorer   Restorer // together with Copies
 	Alerts     Alerts   // nil: the Hub has no alert server
 	Connect    Connect  // together with Editor
+	Shared     Shared   // nil: the Hub loads nothing for the panels
 }
 
 // answer is the reply of /api/panels.
@@ -100,6 +103,7 @@ type answer struct {
 	Copies    bool                `json:"copies"` // whether /api/settings is there
 	Setup     bool                `json:"setup"`  // whether /api/setup is there
 	Alerts    *alerts.State       `json:"alerts"` // the alert server, or nothing
+	Shared    []share.State       `json:"shared"` // the data for the panels, or nothing
 }
 
 // Handler returns the whole web part. The password protects the page (any
@@ -114,7 +118,7 @@ func Handler(source Fleet, board Board, calendars Calendars, past History, optio
 	mux.HandleFunc("GET /api/panels", func(w http.ResponseWriter, _ *http.Request) {
 		now := time.Now()
 		panels, events := source.Snapshot(now)
-		send(w, answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now), options.Copies != nil, options.Editor != nil, alertState(options.Alerts, now)})
+		send(w, answer{options.Version, now, panels, events, board.Snapshot(now), calendars.Snapshot(now), options.Copies != nil, options.Editor != nil, alertState(options.Alerts, now), sharedState(options.Shared, now)})
 	})
 	mux.HandleFunc("GET /api/history", graphs(past))
 	mux.HandleFunc("GET /api/statistics", days(options.Statistics))
@@ -131,6 +135,10 @@ func Handler(source Fleet, board Board, calendars Calendars, past History, optio
 	all := http.NewServeMux()
 	all.Handle("/", guard(mux, options.Password))
 	all.Handle("POST /api/values/{name}", receive(board, options))
+	if options.Shared != nil {
+		// Public data without the password: a panel does not know it.
+		all.Handle("GET "+share.Path, options.Shared)
+	}
 	return withHeaders(all)
 }
 
