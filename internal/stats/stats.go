@@ -61,12 +61,13 @@ type Store struct {
 	days   map[string][]Day // of each panel, the oldest first
 	last   map[string]seen
 	saved  time.Time
-	failed bool // the last write failed; the log gets the first failure only
+	months map[string]bool // that changed after they were written
+	failed bool            // the last write failed; the log gets the first failure only
 }
 
 // Open reads what the folder holds. Without a folder the store is empty.
 func Open(folder string, zone *time.Location, now time.Time) (*Store, error) {
-	store := &Store{folder: folder, zone: zone, days: map[string][]Day{}, last: map[string]seen{}, saved: now}
+	store := &Store{folder: folder, zone: zone, days: map[string][]Day{}, last: map[string]seen{}, saved: now, months: map[string]bool{}}
 	if folder == "" {
 		return store, nil
 	}
@@ -80,9 +81,10 @@ func (s *Store) Poll(name string, status *panel.Status, now time.Time) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	last, day := s.last[name], s.today(name, now)
-	passed := now.Sub(last.time)
-	s.last[name] = seen{now, day.Alert.add(last.alert, alertOf(status), passed), day.Power.add(last.power, outageOf(status), passed)}
+	last := s.last[name]
+	s.addTime(name, last, now)
+	day := s.dayOf(name, now)
+	s.last[name] = seen{now, day.Alert.begin(last.alert, alertOf(status)), day.Power.begin(last.power, outageOf(status))}
 	if now.Sub(s.saved) >= saveEvery {
 		s.save(now)
 	}
@@ -96,18 +98,45 @@ func outageOf(status *panel.Status) state {
 	return map[string]state{panel.MainsOff: isOn, panel.MainsOn: isOff}[status.Mains]
 }
 
-// add counts the time since the answer before, which had the state from its
-// beginning, and gives what is known now.
-func (t *Total) add(before thing, next state, passed time.Duration) thing {
-	if before.state != unknown && passed > 0 && passed <= maxGap {
-		t.Known += int64(passed / time.Second)
-		if before.state == isOn {
-			t.Seconds += int64(passed / time.Second)
-		}
+// addTime counts the time since the answer before. Time before midnight
+// belongs to the day before. The caller holds the lock.
+func (s *Store) addTime(name string, last seen, now time.Time) {
+	// Whole seconds of the clock: parts of a second must not get lost.
+	from, to := last.time.Unix(), now.Unix()
+	if to <= from || to-from > int64(maxGap/time.Second) {
+		return
 	}
+	year, month, date := now.In(s.zone).Date()
+	midnight := time.Date(year, month, date, 0, 0, 0, 0, s.zone).Unix()
+	if from < midnight {
+		s.dayOf(name, last.time).add(last, midnight-from)
+		from = midnight
+	}
+	s.dayOf(name, now).add(last, to-from)
+}
+
+// add counts seconds in which everything was as in the last answer.
+func (d *Day) add(last seen, seconds int64) {
+	d.Alert.add(last.alert.state, seconds)
+	d.Power.add(last.power.state, seconds)
+}
+
+func (t *Total) add(now state, seconds int64) {
+	if now != unknown {
+		t.Known += seconds
+	}
+	if now == isOn {
+		t.Seconds += seconds
+	}
+}
+
+// begin counts an alert or an outage that has just begun, and gives what is
+// known now.
+func (t *Total) begin(before thing, next state) thing {
 	// The Hub may start in the middle of an alert. It counts that one only
 	// when the day has none yet: after a restart it would count it twice.
-	if next == isOn && (before.known == isOff || before.known == unknown && t.Count == 0) {
+	isFirst := t.Count == 0 && t.Seconds == 0
+	if next == isOn && (before.known == isOff || before.known == unknown && isFirst) {
 		t.Count++
 	}
 	if next == unknown {
@@ -116,8 +145,9 @@ func (t *Total) add(before thing, next state, passed time.Duration) thing {
 	return thing{next, next}
 }
 
-// today gives the day to count into. The caller holds the lock.
-func (s *Store) today(name string, now time.Time) *Day {
+// dayOf gives the day to count into, a new one after midnight. The caller holds
+// the lock.
+func (s *Store) dayOf(name string, now time.Time) *Day {
 	date := s.date(now)
 	days := s.days[name]
 	if len(days) == 0 || days[len(days)-1].Date < date {
@@ -126,7 +156,9 @@ func (s *Store) today(name string, now time.Time) *Day {
 		days = append(days, Day{Date: date})
 		s.days[name] = days
 	}
-	return &days[len(days)-1]
+	day := &days[len(days)-1]
+	s.months[monthOf(day.Date)] = true
+	return day
 }
 
 // date is the day of a time at home.

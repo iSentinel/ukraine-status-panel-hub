@@ -75,14 +75,73 @@ func TestMidnightAndRestart(t *testing.T) {
 	alerts := append([]string{"clear"}, slices.Repeat([]string{"active"}, 25)...)
 	next := say(store, start, alerts...)
 	store.Close()
-	want := []Day{{Date: "2026-12-31", Alert: Total{1, 480, 540}}, {Date: "2027-01-01", Alert: Total{0, 960, 960}}}
+	want := []Day{{Date: "2026-12-31", Alert: Total{1, 540, 600}}, {Date: "2027-01-01", Alert: Total{0, 900, 900}}}
 	store = open(t, folder, next)
 	if days, _ := store.Read("Kitchen", next); !slices.Equal(days, want) {
 		t.Errorf("after a restart\n got %+v\nwant %+v", days, want)
 	}
 	say(store, next, "clear", "active", "active")
-	if days, _ := store.Read("Kitchen", next); len(days) != 2 || days[1].Alert != (Total{1, 1020, 1080}) {
+	if days, _ := store.Read("Kitchen", next); len(days) != 2 || days[1].Alert != (Total{1, 960, 1020}) {
 		t.Errorf("the day does not go on: %+v", days)
+	}
+}
+
+// mustHave compares the alerts of every day of a panel.
+func mustHave(t *testing.T, s *Store, name string, want ...Total) {
+	t.Helper()
+	days, _ := s.Read(name, start)
+	var got []Total
+	for _, day := range days {
+		got = append(got, day.Alert)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("%s: got %+v, want %+v", name, got, want)
+	}
+}
+
+// The minute around midnight is shared between the two days.
+func TestMidnightIsExact(t *testing.T) {
+	for began, want := range map[time.Duration][]Total{
+		9 * time.Minute:                {{1, 60, 60}, {}},
+		9*time.Minute + 30*time.Second: {{1, 30, 30}, {0, 30, 30}},
+	} {
+		store := open(t, "", start)
+		say(store, start.Add(began), "active", "clear")
+		mustHave(t, store, "Kitchen", want...)
+	}
+}
+
+// Answers never come exactly once a minute. Parts of a second must not add up.
+func TestJitter(t *testing.T) {
+	store, now := open(t, "", start), start.AddDate(0, 0, -1).Add(10*time.Minute) // midnight
+	for i := range 24 * 60 {
+		say(store, now, "active")
+		now = now.Add(time.Minute + []time.Duration{-100, 100}[i%2]*time.Millisecond)
+	}
+	say(store, now, "clear")
+	mustHave(t, store, "Kitchen", Total{1, 86400, 86400}, Total{})
+}
+
+// The Hub runs for months without a restart.
+func TestNewMonth(t *testing.T) {
+	folder := t.TempDir()
+	store := open(t, folder, start)
+	old := filepath.Join(folder, "2024-12.json")
+	if err := os.WriteFile(old, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	say(store, start.Add(9*time.Minute+50*time.Second), "active") // 10 s before midnight
+	store.Poll("Cabinet", &panel.Status{Alert: "active"}, start.Add(9*time.Minute+55*time.Second))
+	now := start.Add(10*time.Minute + 50*time.Second)
+	say(store, now, "active") // the file of January is written now
+	store.Poll("Cabinet", &panel.Status{Alert: "active"}, now.Add(time.Second))
+	say(store, now.Add(saveEvery), "active")
+	// No Close: a power failure.
+	again := open(t, folder, start)
+	mustHave(t, again, "Kitchen", Total{1, 10, 10}, Total{0, 50, 50})
+	mustHave(t, again, "Cabinet", Total{1, 5, 5}, Total{0, 51, 51})
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the old month is still there: %v", err)
 	}
 }
 
