@@ -93,7 +93,7 @@ func TestRestarts(t *testing.T) {
 		"long silence, no restart":    {100, 3700, time.Hour, false},
 		"asked twice in a short time": {100, 100, time.Millisecond, false},
 	} {
-		if got := hasRestarted(good(test.before), good(test.after), test.between); got != test.want {
+		if got := HasRestarted(good(test.before), good(test.after), test.between); got != test.want {
 			t.Errorf("%s: %v", name, got)
 		}
 	}

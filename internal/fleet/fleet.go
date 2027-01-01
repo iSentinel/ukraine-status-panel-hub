@@ -294,7 +294,7 @@ func (f *Fleet) answered(index int, status panel.Status, now time.Time) {
 		f.note(now, entry.Name, CameBack, "")
 	}
 	if old := entry.Status; old != nil {
-		if hasRestarted(*old, status, now.Sub(*entry.Seen)) {
+		if HasRestarted(*old, status, now.Sub(*entry.Seen)) {
 			f.note(now, entry.Name, Restarted, status.Restart)
 			entry.Shown, entry.Events = nil, nil // a panel keeps neither over a restart
 			entry.nextView = time.Time{}         // maybe it has another firmware now
@@ -371,11 +371,11 @@ func (s *Shown) at(now time.Time) *Shown {
 	return &aged
 }
 
-// hasRestarted compares two answers of a panel that are `between` apart.
+// HasRestarted compares two answers of a panel that are `between` apart.
 // Without a restart its uptime grows by the same time. After one it cannot be
 // longer than `between`, but it may well be larger than before: a panel that
 // had run for 30 s and started again 50 s ago.
-func hasRestarted(old, status panel.Status, between time.Duration) bool {
+func HasRestarted(old, status panel.Status, between time.Duration) bool {
 	passed := int64(between.Seconds())
 	slack := min(minSlack+int64(between.Minutes()), maxSlack)
 	return status.Uptime < old.Uptime ||

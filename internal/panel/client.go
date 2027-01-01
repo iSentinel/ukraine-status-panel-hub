@@ -55,24 +55,29 @@ var (
 // more; the rest, such as the name of the Wi-Fi network, is not kept.
 // A pointer is nil when the firmware does not send that value.
 type Status struct {
-	Variant     string         `json:"variant"`            // the build: board and options
-	Version     string         `json:"version"`            // firmware version
-	Build       string         `json:"build"`              // source commit of the firmware
-	Hostname    string         `json:"hostname"`           // network name
-	Uptime      int64          `json:"uptime"`             // seconds since the start
-	Restart     string         `json:"miniRestart"`        // why the panel started
-	Alert       string         `json:"miniAlert"`          // clear, active, stale-active, unknown
-	Screen      string         `json:"miniScreen"`         // what it shows: time, weather, alert
-	Update      *string        `json:"miniUpdate"`         // newer version, "" when none
-	UpdateError string         `json:"miniUpdateError"`    // why the check for it failed
-	Mains       string         `json:"miniSvitlobot"`      // power on, power off, waiting, off
-	Plan        *int           `json:"miniPowerState"`     // the outage schedule: 0 none, 1 good, 2 old
-	Emergency   bool           `json:"miniPowerEmergency"` // outages that no schedule names
-	Signal      *int           `json:"rssi"`               // Wi-Fi signal, dBm
-	Heap        *int64         `json:"heap"`               // free memory now, bytes
-	LowHeap     *int64         `json:"lowHeap"`            // the lowest since the start
-	Fails       map[string]int `json:"miniFails"`          // failed requests of each source
-	Pauses      map[string]int `json:"miniPauses"`         // sources that do not answer now
+	Variant     string         `json:"variant"`             // the build: board and options
+	Version     string         `json:"version"`             // firmware version
+	Build       string         `json:"build"`               // source commit of the firmware
+	Hostname    string         `json:"hostname"`            // network name
+	Uptime      int64          `json:"uptime"`              // seconds since the start
+	Restart     string         `json:"miniRestart"`         // why the panel started
+	Alert       string         `json:"miniAlert"`           // clear, active, stale-active, unknown
+	Screen      string         `json:"miniScreen"`          // what it shows: time, weather, alert
+	Update      *string        `json:"miniUpdate"`          // newer version, "" when none
+	UpdateError string         `json:"miniUpdateError"`     // why the check for it failed
+	Mains       string         `json:"miniSvitlobot"`       // power on, power off, waiting, off
+	Plan        *int           `json:"miniPowerState"`      // the outage schedule: 0 none, 1 good, 2 old
+	Emergency   bool           `json:"miniPowerEmergency"`  // outages that no schedule names
+	Signal      *int           `json:"rssi"`                // Wi-Fi signal, dBm
+	Heap        *int64         `json:"heap"`                // free memory now, bytes
+	LowHeap     *int64         `json:"lowHeap"`             // the lowest since the start
+	Fails       map[string]int `json:"miniFails"`           // failed requests of each source
+	Pauses      map[string]int `json:"miniPauses"`          // sources that do not answer now
+	GoodAge     *int64         `json:"miniAlertGoodAgeSec"` // since the last good alert answer
+	Checks      *int64         `json:"miniAlertChecks"`     // alert checks since the start
+	GoodChecks  *int64         `json:"miniAlertGoodChecks"` // those with a good answer
+	AnswerMs    int64          `json:"answerMs"`            // how long the Hub waited for this answer
+	Network     Network        `json:"-"`                   // for package health, not for the page
 }
 
 // What a panel says about the mains when it watches them.
@@ -114,11 +119,15 @@ func NewClient(password string) *Client {
 
 // Read asks one panel for its state.
 func (c *Client) Read(ctx context.Context, target config.Panel) (Status, error) {
+	began := time.Now()
 	raw, err := c.get(ctx, target, statusPath)
 	if err != nil {
 		return Status{}, err
 	}
-	return decode(raw)
+	took := time.Since(began)
+	status, err := decode(raw)
+	status.AnswerMs = took.Milliseconds()
+	return status, err
 }
 
 // Settings asks one panel for its settings. The panel leaves out all
@@ -253,12 +262,28 @@ func (c *Client) send(ctx context.Context, target config.Panel, method, path str
 // decode takes over the status reply of a panel.
 func decode(raw []byte) (Status, error) {
 	var status Status
-	if err := json.Unmarshal(raw, &status); err != nil {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return Status{}, fmt.Errorf("%w: %v", ErrBadAnswer, err)
+	}
+	// An addition of another form must not cost the alert state.
+	additions := map[string]**int64{"miniAlertGoodAgeSec": &status.GoodAge, "miniAlertChecks": &status.Checks, "miniAlertGoodChecks": &status.GoodChecks}
+	for name, target := range additions {
+		*target = readAddition[*int64](fields[name])
+		delete(fields, name)
+	}
+	delete(fields, "answerMs") // the Hub measures it
+	rest, err := json.Marshal(fields)
+	if err == nil {
+		err = json.Unmarshal(rest, &status)
+	}
+	if err != nil {
 		return Status{}, fmt.Errorf("%w: %v", ErrBadAnswer, err)
 	}
 	// Every USP Mini sends its alert state; other devices do not.
 	if status.Alert == "" || status.Uptime < 0 {
 		return Status{}, ErrBadAnswer
 	}
-	return status, nil
+	err = json.Unmarshal(raw, &status.Network) // it takes every form of its parts
+	return status, err
 }

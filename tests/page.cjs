@@ -13,7 +13,7 @@ const EVIL = '<img src=x onerror="window.hacked=1">';
 const status = {
   variant: 'esp8266', version: '0.6.2', build: '1a2b3c4d5e6f7a8b', hostname: 'usp', uptime: 273900,
   miniRestart: 'crash', miniAlert: 'active', miniUpdate: '0.7.0', miniUpdateError: '', rssi: -85,
-  heap: 31000, lowHeap: 6584, miniFails: { fuel: 4 }, miniPauses: { fuel: 60 },
+  answerMs: 83, miniAlertGoodAgeSec: 12, miniAlertChecks: 1200, miniAlertGoodChecks: 1195, heap: 31000, lowHeap: 6584, miniFails: { fuel: 4 }, miniPauses: { fuel: 60 },
 };
 const old = { ...status, miniAlert: 'unknown', miniUpdate: null, rssi: null, heap: null, lowHeap: null, miniFails: null, miniPauses: null };
 const now = '2026-12-31T12:00:00Z';
@@ -49,6 +49,17 @@ function graphs(query) {
   const second = Date.parse(now) / 1000;
   const points = [{ t: second - 900, h: 30720, s: -60, n: 5 }, { t: second - 600, n: 5, f: 5 }, { t: second - 300, h: 20480, s: -70, n: 5, f: 1 }];
   return { step: Number(query.get('days')) * 300, points: query.get('panel') === EVIL ? [] : points };
+}
+
+/** Made-up troubles: more of them in a week than in a day. */
+function incidents(days) {
+  const day = [
+    { time: now, panel: 'Kitchen', kind: 'wifi', seconds: 7.4, reason: 201, cause: 'not-found' },
+    { time: now, panel: EVIL, kind: 'silent', seconds: 300, detail: 'login' },
+    { time: now, panel: 'Kitchen', kind: 'wifi', count: 3 },
+    { time: now, panel: 'Kitchen', kind: 'restart', detail: 'crash' },
+  ];
+  return days === '1' ? day : Array.from({ length: 51 }, () => day).flat();
 }
 
 /** Made-up days: two in December, one in November. */
@@ -100,6 +111,7 @@ function serve(route, hub) {
   if (name === '/api/history') return hub.alive ? route.fulfill({ json: graphs(url.searchParams) }) : route.abort();
   if (name === '/api/settings') return hub.alive ? route.fulfill({ json: savedCopies(url.searchParams.get('panel')) }) : route.abort();
   if (name === '/api/setup') return serveSetup(route, hub);
+  if (name === '/api/network') return hub.alive ? route.fulfill({ json: { incidents: incidents(url.searchParams.get('days')) } }) : route.abort();
   if (name === '/api/statistics') return route.fulfill({ json: statistics(url.searchParams.get('panel')) });
   if (name.endsWith('/restore')) {
     hub.restored = [name, route.request().postDataJSON()];
@@ -181,6 +193,34 @@ async function checkHistory(page) {
   await page.selectOption('#historyPanel', EVIL);
   await page.locator('#historyNote', { hasText: 'No history yet' }).waitFor();
   assert.equal(await cards.count(), 0);
+  await page.click('nav a[href="#state"]');
+}
+
+/** Network health: the numbers of each panel, the list with causes, the filters. */
+async function checkNetwork(page, hub) {
+  await page.click('nav a[href="#network"]');
+  await page.reload(); // the address of this part can be opened at once
+  const lines = page.locator('#networkLines li');
+  await lines.nth(3).waitFor();
+  const values = await page.locator('#networkCards .card').first().locator('dd').allInnerTexts();
+  assert.deepEqual(values, ['-85 dBm', '83 ms', '12 s', '5 of 1200', '4 (7 s)', '0', '0']);
+  const text = (index) => lines.nth(index).innerText();
+  assert.match(await text(0), /Kitchen had no Wi-Fi, 7 s\s+Likely cause: the panel did not see the network/);
+  assert.match(await text(1), /did not answer the Hub: The web password.*, 5 min/);
+  assert.match(await text(2), /times: 3, the exact time is not known$/);
+  assert.match(await text(3), /Kitchen started again: /);
+  await page.selectOption('#networkPanel', EVIL);
+  assert.equal(await lines.count(), 1);
+  await page.selectOption('#networkPanel', 'New');
+  assert.equal(await text(0), 'Nothing went wrong in this time.');
+  await page.selectOption('#networkPanel', '');
+  await page.selectOption('#networkDays', '7');
+  await page.locator('#networkLines li', { hasText: 'and 4 more' }).waitFor();
+  assert.equal(await lines.count(), 201);
+  hub.alive = false;
+  await page.selectOption('#networkDays', '30');
+  await page.locator('#networkLines li', { hasText: 'did not give the list' }).waitFor();
+  hub.alive = true;
   await page.click('nav a[href="#state"]');
 }
 
@@ -411,7 +451,7 @@ async function checkRest(page) {
   await page.waitForSelector('.card');
   assert.equal(await page.innerText('#summary'), 'На связи 2 из 4');
   await page.setViewportSize({ width: 320, height: 700 });
-  for (const part of ['screen', 'values', 'calendars', 'history', 'statistics', 'copies', 'events', 'setup', 'state']) {
+  for (const part of ['screen', 'values', 'calendars', 'history', 'statistics', 'network', 'copies', 'events', 'setup', 'state']) {
     await page.evaluate((name) => { location.hash = name; }, part); // the screen hides the menu
     await page.locator(`#${part}`).waitFor({ state: 'visible' });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `sideways scroll: ${part}`);
@@ -555,6 +595,7 @@ async function main() {
     await checkEnglish(page);
     await checkHistory(page);
     await checkStatistics(page);
+    await checkNetwork(page, hub);
     await checkCopies(page);
     await checkRestore(page, hub);
     await checkSetup(page, hub);

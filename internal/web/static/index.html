@@ -12,6 +12,7 @@
 <script src="app.js" defer></script>
 <script src="history.js" defer></script>
 <script src="statistics.js" defer></script>
+<script src="network.js" defer></script>
 <script src="screen.js" defer></script>
 <script src="copies.js" defer></script>
 <script src="setup.js" defer></script>
@@ -40,6 +41,7 @@
   <a href="#calendars" data-icon="calendars" id="calendarsLink" hidden><span data-text="calendarsTab"></span></a>
   <a href="#history" data-icon="history"><span data-text="historyTab"></span></a>
   <a href="#statistics" data-icon="statistics"><span data-text="statisticsTab"></span></a>
+  <a href="#network" data-icon="network"><span data-text="networkTab"></span></a>
   <a href="#copies" data-icon="copies" id="copiesLink" hidden><span data-text="copiesTab"></span></a>
   <a href="#events" data-icon="events"><span data-text="eventsTab"></span></a>
   <a href="#setup" data-icon="setup"><span data-text="setupTab"></span></a>
@@ -93,6 +95,22 @@
     <p data-text="statisticsNote" class="address"></p>
     <p id="statisticsNote" hidden></p>
     <div id="sums" class="cards"></div>
+  </section>
+  <section id="network" hidden>
+    <div class="filters">
+      <select id="networkDays">
+        <option value="1" data-text="day"></option>
+        <option value="7" data-text="week"></option>
+        <option value="30" data-text="month"></option>
+      </select>
+      <select id="networkPanel"></select>
+    </div>
+    <div id="networkCards" class="cards"></div>
+    <div class="card">
+      <h2 data-text="networkTitle"></h2>
+      <p class="address" data-text="networkNote"></p>
+      <ul id="networkLines"></ul>
+    </div>
   </section>
   <section id="copies" hidden>
     <h2 data-text="copiesTab"></h2>

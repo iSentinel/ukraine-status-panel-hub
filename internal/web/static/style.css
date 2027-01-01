@@ -44,7 +44,7 @@ nav a[aria-current] svg, .tile svg { color: var(--acc); }
 
 main { min-width: 0; max-width: 1100px; padding: 16px; }
 .cards { display: grid; gap: 14px; margin-bottom: 14px; }
-#panels, #sources, #calendarCards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+#panels, #sources, #calendarCards, #networkCards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 #tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); margin-bottom: 20px; }
 .card, .tile { background: var(--card); border: 1px solid var(--bd); border-radius: 14px; padding: 16px; }
 .tile { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--mut); text-decoration: none; }
@@ -74,6 +74,7 @@ summary { padding: 8px 0 4px; color: var(--link); cursor: pointer; }
 .problem { margin: 0 0 14px; padding: 10px 14px; border-left: 4px solid var(--bad); border-radius: 6px; background: var(--card); font-weight: 600; }
 ul { list-style: none; margin: 0; padding: 0; }
 li { padding: 7px 0; border-bottom: 1px solid var(--bd); overflow-wrap: anywhere; }
+li .address { margin: 2px 0 0; }
 li:last-child { border: 0; }
 time { margin-right: 10px; font-size: 13px; color: var(--mut); }
 footer { font-size: 13px; color: var(--mut); }
