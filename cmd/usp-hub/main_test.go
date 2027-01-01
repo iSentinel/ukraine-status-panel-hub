@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -86,5 +89,36 @@ func TestStopsWhenTold(t *testing.T) {
 	defer cancel()
 	if err := run(ctx, options{panels: example, listen: "127.0.0.1:0"}); err != nil {
 		t.Errorf("got %v", err)
+	}
+}
+
+// serveHere runs the web server of the Hub with one handler. The channel gives
+// the result when the server has ended.
+func serveHere(t *testing.T, ctx context.Context, limit time.Duration, handler http.HandlerFunc) (string, chan error) {
+	t.Helper()
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := free.Addr().String()
+	free.Close()
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, newServer(address, handler), limit) }()
+	return "http://" + address, done
+}
+
+// A request can still change the setup while the Hub stops. The next start must
+// wait for it.
+func TestServeEndsAfterTheLastAnswer(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	var isAnswered atomic.Bool
+	hub, done := serveHere(t, ctx, stopTime, func(http.ResponseWriter, *http.Request) {
+		cancel()
+		time.Sleep(200 * time.Millisecond)
+		isAnswered.Store(true)
+	})
+	ask(t, "GET", hub, "")
+	if err := <-done; err != nil || !isAnswered.Load() {
+		t.Errorf("answered: %v, error: %v", isAnswered.Load(), err)
 	}
 }

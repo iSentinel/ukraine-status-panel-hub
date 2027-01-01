@@ -18,6 +18,8 @@ const maxSetup = 128 * 1024
 var (
 	// ErrOldSetup means that somebody else has changed the setup meanwhile.
 	ErrOldSetup = errors.New("the setup was changed in another window")
+	// ErrRestarting means that the Hub starts again with a setup just saved.
+	ErrRestarting = errors.New("the Hub is starting again, try once more")
 	// ErrNotSaved means that the setup is good but was not written.
 	ErrNotSaved = errors.New("the setup was not written")
 )
@@ -79,6 +81,8 @@ func saveSetup(editor Editor) http.HandlerFunc {
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, ErrOldSetup):
 			http.Error(w, err.Error(), http.StatusConflict)
+		case errors.Is(err, ErrRestarting):
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case errors.Is(err, ErrNotSaved):
 			slog.Error("the setup was not saved", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)

@@ -25,6 +25,8 @@ func (desk) Save(change SetupChange) error {
 		return nil
 	case "0":
 		return ErrOldSetup
+	case "late":
+		return ErrRestarting
 	case "disk":
 		return fmt.Errorf("%w: full", ErrNotSaved)
 	}
@@ -54,6 +56,7 @@ func TestSaveSetup(t *testing.T) {
 		`{"revision":"1"}`:    204,
 		`{"revision":"0"}`:    409,
 		`{"revision":"disk"}`: 500,
+		`{"revision":"late"}`: 503,
 		`{"revision":"x"}`:    422,
 		`nonsense`:            400,
 		`{"revision":"` + strings.Repeat("1", maxSetup) + `"}`: 400,

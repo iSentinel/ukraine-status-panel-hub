@@ -107,6 +107,9 @@ func (o options) canEdit() bool { return o.hubPassword != "" && o.data != "" }
 // errChanged ends a run when the page has saved a new setup.
 var errChanged = errors.New("the setup was changed")
 
+// stopTime is how long the last requests may take when the Hub stops.
+const stopTime = 3 * time.Second
+
 // run keeps the Hub running until it is told to stop. After a change of the
 // setup it begins again.
 func run(ctx context.Context, o options) error {
@@ -156,15 +159,23 @@ func runOnce(ctx context.Context, o options, restart func()) error {
 	defer loops.Wait() // before the history is closed
 	defer stop()
 	slog.Info("USP Hub started", "version", version, "panels", len(ready.file.Panels), "sources", len(ready.file.Sources), "listen", o.listen)
-	return serve(ctx, newServer(o.listen, web.Handler(all, board, calendars, past, settings)))
+	return serve(ctx, newServer(o.listen, web.Handler(all, board, calendars, past, settings)), stopTime)
 }
 
-// serve answers requests until ctx ends.
-func serve(ctx context.Context, server *http.Server) error {
-	context.AfterFunc(ctx, func() { shutdown(server) })
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+// serve answers requests until ctx ends. It returns after the last answer, or
+// after the limit when an answer takes longer.
+func serve(ctx context.Context, server *http.Server, limit time.Duration) error {
+	ended := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		shutdown(server, limit)
+		close(ended)
+	})
+	err := server.ListenAndServe()
+	if !errors.Is(err, http.ErrServerClosed) {
+		stop()
 		return err
 	}
+	<-ended
 	return nil
 }
 
@@ -182,10 +193,12 @@ func newServer(address string, handler http.Handler) *http.Server {
 }
 
 // shutdown lets the requests that are being answered come to their end.
-func shutdown(server *http.Server) {
-	limit, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+func shutdown(server *http.Server, limit time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	_ = server.Shutdown(limit)
+	if err := server.Shutdown(ctx); err != nil {
+		_ = server.Close() // a request that takes too long ends here
+	}
 }
 
 func main() {
