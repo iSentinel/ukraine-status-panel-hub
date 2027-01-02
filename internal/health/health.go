@@ -145,10 +145,14 @@ func (w *Watcher) losses(name string, before *panel.Network, status *panel.Statu
 			added = append(added, next) // kept later: two of one answer are never the same
 		}
 	}
+	count := status.Network.NewDrops(before)
+	if before.Drops.Count != nil && len(status.Network.Drops.Last) > 0 && count >= 0 && count < len(added) {
+		added = added[len(added)-count:] // the older ones were counted before their times came
+	}
 	for _, next := range added {
 		w.keep.Incident(next)
 	}
-	missing := max(0, status.Network.NewDrops(before)-len(added)) + status.Network.NewUntimed(before)
+	missing := max(0, count-len(added)) + status.Network.NewUntimed(before)
 	if missing > 0 {
 		w.keep.Incident(Incident{Time: now, Panel: name, Kind: Wifi, Count: missing, Signal: signalOf(status)})
 	}
