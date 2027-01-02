@@ -308,6 +308,26 @@ func TestGroupFitsTheSummary(t *testing.T) {
 	})
 }
 
+// A cache on the way can hold a group that is older than the summary also after
+// it was loaded again. The panel then gets no answer instead of a wrong pair.
+func TestOldGroupFromACache(t *testing.T) {
+	const summary, group = "svitlopulse.andrewboyko.name/api/v1/summary", "svitlopulse.andrewboyko.name/api/v1/groups/dtek/1.1"
+	try(t, func(t *testing.T, s *Store, net *internet) {
+		if reply := load(t, s, summary, ""); reply.Code != 200 {
+			t.Fatalf("the summary: HTTP %d", reply.Code)
+		}
+		time.Sleep(5 * time.Second)
+		net.set(func() { net.age = "20" }) // fresh, but 15 s older than the summary
+		if reply := load(t, s, group, ""); reply.Code != 503 {
+			t.Errorf("an older group: HTTP %d", reply.Code)
+		}
+		net.set(func() { net.age = "" })
+		if reply := load(t, s, group, ""); reply.Code != 200 || net.count() != 3 {
+			t.Errorf("a new group: HTTP %d after %d requests", reply.Code, net.count())
+		}
+	})
+}
+
 func TestOnlyTheList(t *testing.T) {
 	try(t, func(t *testing.T, s *Store, net *internet) {
 		for _, address := range []string{
