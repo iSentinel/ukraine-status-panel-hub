@@ -49,7 +49,7 @@ var (
 // answer is what the Hub knows about one address.
 type answer struct {
 	address string
-	fresh   time.Duration
+	from    source
 
 	body []byte
 	kind string        // Content-Type
@@ -62,7 +62,7 @@ type answer struct {
 }
 
 // isFresh says whether the body may be given to a panel.
-func (a *answer) isFresh(now time.Time) bool { return a.body != nil && now.Sub(a.at) < a.fresh }
+func (a *answer) isFresh(now time.Time) bool { return a.body != nil && now.Sub(a.at) < a.from.fresh }
 
 // Store keeps the answers in memory.
 type Store struct {
@@ -82,7 +82,8 @@ func New() *Store {
 }
 
 // Run renews the answers that panels still ask for, until ctx ends. So a panel
-// does not have to wait for the source.
+// does not have to wait for the source. Answers that belong together are only
+// loaded when a panel asks (source.first).
 func (s *Store) Run(ctx context.Context) {
 	ticker := time.NewTicker(renewEvery)
 	defer ticker.Stop()
@@ -103,10 +104,17 @@ func (s *Store) renew(now time.Time) {
 	for address, one := range s.answers {
 		if one.busy == nil && now.Sub(one.asked) > keepFor {
 			delete(s.answers, address)
-		} else if !one.isFresh(now.Add(renewBefore)) {
+		} else if one.from.first == "" && !one.isFresh(now.Add(renewBefore)) {
 			s.load(one, now)
 		}
 	}
+}
+
+// fits says whether a panel may get this answer: it is fresh, and not older than
+// the one that the panel has read before it. The caller holds the lock.
+func (s *Store) fits(one *answer, now time.Time) bool {
+	first := s.answers[one.from.host+one.from.first]
+	return one.isFresh(now) && (one.from.first == "" || first == nil || !one.at.Before(first.at))
 }
 
 // load starts a request for an answer, unless one runs or has just failed. The
@@ -118,7 +126,7 @@ func (s *Store) load(one *answer, now time.Time) {
 	done := make(chan struct{})
 	one.busy = done
 	go func() {
-		body, kind, at, err := s.download(one.address, one.fresh)
+		body, kind, at, err := s.download(one.address, one.from.fresh)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if err == nil {
@@ -195,16 +203,17 @@ func (s *Store) get(ctx context.Context, address string, from source) (answer, e
 			s.mu.Unlock()
 			return answer{}, errFull
 		}
-		one = &answer{address: address, fresh: from.fresh}
+		one = &answer{address: address, from: from}
 		s.answers[address] = one
 	}
 	one.asked = now
-	if !one.isFresh(now) {
+	isGood := s.fits(one, now)
+	if !isGood {
 		s.load(one, now)
 	}
 	found, busy := *one, one.busy
 	s.mu.Unlock()
-	if found.isFresh(now) {
+	if isGood {
 		return found, nil
 	}
 	if busy == nil {
@@ -219,7 +228,7 @@ func (s *Store) get(ctx context.Context, address string, from source) (answer, e
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !one.isFresh(time.Now()) {
+	if !s.fits(one, time.Now()) {
 		return answer{}, cmp.Or(one.err, errOld)
 	}
 	return *one, nil
