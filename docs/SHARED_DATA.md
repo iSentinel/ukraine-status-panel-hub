@@ -34,11 +34,14 @@ Hub, such as `192.168.1.10:8080`, in the setting of each panel.
 | Air quality | air-quality-api.open-meteo.com | 30 min |
 | Rates | api.privatbank.ua, api.monobank.ua, the file with the monobank rates of USP Mini | 10 min |
 | Rates of the National Bank | bank.gov.ua | 30 min |
-| Outage schedule | svitlopulse.andrewboyko.name | 2 min |
+| Outage schedule | svitlopulse.andrewboyko.name | 30 s |
 | Backup of the schedule | outage-data-ua on GitHub | 10 min |
 
 It loads only what a panel has asked for in the last two hours, and renews it in time,
-so that no panel has to wait. An answer that is too old is never given away.
+so that no panel has to wait. The outage schedule is different: its source makes a
+new one every 30 seconds, and a panel reads two answers that have to belong
+together, the summary and then its group. The Hub loads them when a panel asks and
+never gives a group that is older than the summary. An answer that is too old is never given away.
 The age counts from the source, also when a server on the way had kept the answer,
 and every answer says it (`Age`, in seconds).
 

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -157,18 +158,18 @@ func TestAge(t *testing.T) {
 
 // The time of the transfer counts too: an answer can become too old on its way.
 func TestSlowTransfer(t *testing.T) {
-	const schedule = "svitlopulse.andrewboyko.name/api/v1/summary" // fresh for 2 minutes
+	const schedule = "svitlopulse.andrewboyko.name/api/v1/summary" // fresh for 30 seconds
 	for name, test := range map[string]struct {
 		age  string
 		slow time.Duration
 		code int
 		want string // the age that the second panel gets
 	}{
-		"too old at the end": {"119", 3 * time.Second, 503, ""},
-		"just too old":       {"117", 3 * time.Second, 503, ""},
-		"still fresh":        {"100", 3 * time.Second, 200, "104"},
+		"too old at the end": {"29", 3 * time.Second, 503, ""},
+		"just too old":       {"27", 3 * time.Second, 503, ""},
+		"still fresh":        {"10", 3 * time.Second, 200, "14"},
 		"without an age":     {"", 3 * time.Second, 200, "4"},
-		"a wrong age":        {"119s", 0, 503, ""},
+		"a wrong age":        {"29s", 0, 503, ""},
 		"a negative age":     {"-1", 0, 503, ""},
 	} {
 		try(t, func(t *testing.T, s *Store, net *internet) {
@@ -192,7 +193,7 @@ func TestSlowTransfer(t *testing.T) {
 func TestTooOldWhileWaiting(t *testing.T) {
 	try(t, func(t *testing.T, s *Store, _ *internet) {
 		done := make(chan struct{})
-		one := &answer{address: weather, fresh: time.Minute, busy: done}
+		one := &answer{address: weather, from: source{fresh: time.Minute}, busy: done}
 		s.answers[weather] = one
 		go func() {
 			time.Sleep(time.Second / 2)
@@ -258,6 +259,51 @@ func TestRenew(t *testing.T) {
 		time.Sleep(keepFor + time.Minute)
 		if len(s.Snapshot(time.Now())) != 0 {
 			t.Error("an answer that nobody wants is kept")
+		}
+	})
+}
+
+// The summary of the schedule and the group of a panel belong together: the
+// group must not be older, and not much newer.
+func TestGroupFitsTheSummary(t *testing.T) {
+	const summary, group = "svitlopulse.andrewboyko.name/api/v1/summary", "svitlopulse.andrewboyko.name/api/v1/groups/dtek/1.1"
+	try(t, func(t *testing.T, s *Store, net *internet) {
+		go s.Run(t.Context())
+		began := time.Now()
+		go func() { // the source has a new schedule every 30 s
+			for number := 0; ; number++ {
+				net.set(func() { net.body = strconv.Itoa(number) })
+				select {
+				case <-t.Context().Done():
+					return
+				case <-time.After(30 * time.Second):
+				}
+			}
+		}()
+		read := func(address string) int {
+			reply := load(t, s, address, "")
+			number, err := strconv.Atoi(reply.Body.String())
+			if reply.Code != 200 || err != nil {
+				t.Fatalf("HTTP %d %s", reply.Code, reply.Body)
+			}
+			return number
+		}
+		synctest.Wait()
+		asked := 0
+		for time.Since(began) < 3*time.Hour { // several panels, each with its own pause
+			for _, pause := range []time.Duration{2 * time.Second, 11 * time.Second, 15 * time.Second} {
+				first := read(summary)
+				time.Sleep(pause)
+				if second := read(group); second < first || second > first+2 {
+					t.Fatalf("after %s: summary %d, group %d", time.Since(began), first, second)
+				}
+				asked += 2
+				time.Sleep(7 * time.Second)
+			}
+			time.Sleep(time.Minute)
+		}
+		if net.count() > asked {
+			t.Errorf("%d requests to the source for %d questions", net.count(), asked)
 		}
 	})
 }
