@@ -122,6 +122,25 @@ func TestCounterThatCannotBeRead(t *testing.T) {
 	}
 }
 
+// A counter may come before the times of its losses. They are not counted again.
+func TestTimesAfterTheCounter(t *testing.T) {
+	for name, test := range map[string]struct {
+		last string // the third answer
+		want []string
+	}{
+		"the same loss":    {drops(1, 1030), []string{"12:01:00 a wifi 0s 0 x1"}},
+		"and another loss": {drops(2, 1030, 1090), []string{"12:01:00 a wifi 0s 0 x1", "12:01:30 a wifi 5s 201 x0"}},
+	} {
+		kept := &shelf{}
+		w := New(kept)
+		w.Poll("a", says(t, 1000, drops(0)), noon)
+		w.Poll("a", says(t, 1060, drops(1)), noon.Add(time.Minute))
+		w.Poll("a", says(t, 1120, test.last), noon.Add(2*time.Minute))
+		t.Log(name)
+		compare(t, kept.short(), test.want...)
+	}
+}
+
 // The panel starts again and its first answer cannot be read: it counts from zero.
 func TestRestartWithStrangeCounter(t *testing.T) {
 	kept := &shelf{}
